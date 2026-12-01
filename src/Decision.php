@@ -31,19 +31,21 @@ final readonly class Decision
     public function __construct(public UnitEnum $from, public string|UnitEnum $trigger, #[\SensitiveParameter] array $evaluations)
     {
         $copy = [];
-        $enabled = [];
+        $enabledCount = 0;
+        $selected = null;
         foreach ($evaluations as $evaluation) {
             $copy[] = $evaluation;
             if ($evaluation->verdict->isAllowed()) {
-                $enabled[] = $evaluation->transition;
+                ++$enabledCount;
+                $selected = $evaluation->transition;
             }
         }
         $this->evaluations = $copy;
-        $this->status = match (count($enabled)) {
+        $this->status = match ($enabledCount) {
             0 => $copy === [] ? DecisionStatus::Unavailable : DecisionStatus::Blocked,
             1 => DecisionStatus::Allowed,
             default => DecisionStatus::Ambiguous,
         };
-        $this->transition = $this->status === DecisionStatus::Allowed ? $enabled[0] : null;
+        $this->transition = $this->status === DecisionStatus::Allowed ? $selected : null;
     }
 }

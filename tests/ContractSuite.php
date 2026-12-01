@@ -169,6 +169,34 @@ final class ContractSuite
             self::same(false, $machine->can(Status::Pending, ' pay'));
             self::same(false, $machine->can(Status::Pending, Action::Cancel));
         };
+        yield 'each decision and every evaluated edge carry exactly the requested trigger identity' => static function (): void {
+            $guard = new CallbackGuard(static fn (mixed $context): GuardDecision =>
+                $context === true ? GuardDecision::allow() : GuardDecision::deny('denied')
+            );
+            $a = new Transition(Status::Pending, Action::Pay, Status::Paid, $guard);
+            $b = new Transition(Status::Pending, Action::Pay, Status::Cancelled, $guard);
+            $c = new Transition(Status::Pending, 'pay', Status::Paid);
+            $d = new Transition(Status::Pending, OtherAction::Pay, Status::Cancelled);
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$a, $c, $b, $d]));
+            foreach ([
+                [Action::Pay, true, DecisionStatus::Ambiguous, [$a, $b], null],
+                [Action::Pay, false, DecisionStatus::Blocked, [$a, $b], null],
+                ['pay', false, DecisionStatus::Allowed, [$c], $c],
+                [OtherAction::Pay, null, DecisionStatus::Allowed, [$d], $d],
+                [Action::Cancel, null, DecisionStatus::Unavailable, [], null],
+                ["pay\0", true, DecisionStatus::Unavailable, [], null],
+            ] as [$trigger, $context, $status, $edges, $selected]) {
+                $decision = $machine->decide(Status::Pending, $trigger, $context);
+                self::same(Status::Pending, $decision->from);
+                self::same($trigger, $decision->trigger);
+                self::same($status, $decision->status);
+                self::same($selected, $decision->transition);
+                self::same($edges, array_map(static fn ($evaluation) => $evaluation->transition, $decision->evaluations));
+                foreach ($decision->evaluations as $evaluation) {
+                    self::same($trigger, $evaluation->transition->trigger);
+                }
+            }
+        };
         yield 'enum class and case boundaries cannot alias even when concatenated names match' => static function (): void {
             $first = new Transition(Status::Pending, Split::TailEnd, Status::Paid);
             $second = new Transition(Status::Pending, SplitTail::End, Status::Cancelled);
