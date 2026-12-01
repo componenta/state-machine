@@ -24,18 +24,22 @@ final readonly class Definition
     private array $groups;
 
     /**
+     * @param enum-string<TState> $stateEnum
      * @param TState $initial
      * @param iterable<Transition<TState, TTrigger>> $transitions
      */
-    public function __construct(public UnitEnum $initial, #[\SensitiveParameter] iterable $transitions)
+    public function __construct(string $stateEnum, public UnitEnum $initial, #[\SensitiveParameter] iterable $transitions)
     {
+        if (!enum_exists($stateEnum, false) || !$initial instanceof $stateEnum) {
+            throw new \InvalidArgumentException('Initial state must belong to the declared state enum.');
+        }
         $edges = $outgoing = $groups = [];
         foreach ($transitions as $edge) {
             if (!$edge instanceof Transition) {
                 throw new \InvalidArgumentException('Every edge must be a Transition.');
             }
+            // Transition already guarantees both ends belong to the same enum.
             $this->assertState($edge->from);
-            $this->assertState($edge->to);
             $source = $edge->from->name;
             $trigger = self::triggerKey($edge->trigger);
             $target = $edge->to->name;
@@ -103,7 +107,6 @@ final readonly class Definition
 
     /**
      * @param TState $state
-     * @param TTrigger $trigger
      * @return list<Transition<TState, TTrigger>>
      */
     public function candidates(UnitEnum $state, string|UnitEnum $trigger): array

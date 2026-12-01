@@ -28,7 +28,7 @@ use Componenta\StateMachine\{Definition, StateMachine, Transition};
 
 enum OrderStatus { case Pending; case Paid; case Cancelled; }
 
-$machine = new StateMachine(new Definition(OrderStatus::Pending, [
+$machine = new StateMachine(new Definition(OrderStatus::class, OrderStatus::Pending, [
     new Transition(OrderStatus::Pending, 'pay', OrderStatus::Paid),
     new Transition(OrderStatus::Pending, 'cancel', OrderStatus::Cancelled),
 ]));
@@ -87,6 +87,12 @@ $edge = new Transition(OrderStatus::Pending, 'pay', OrderStatus::Paid, $guard);
 `trigger`, `to`, `guard`. Все состояния принадлежат одному классу Enum.
 Граф допускает изолированные и конечные состояния, циклы, явно заданные
 переходы в то же состояние и отсутствие переходов.
+
+Первый аргумент конструктора `Definition` — класс Enum, например
+`OrderStatus::class`. Он позволяет PHPStan вывести тип всего Enum, включая
+изолированные состояния. Начальное состояние обязано принадлежать этому классу.
+Тип generic-триггера описывает настроенный граф, а запросы допускают и
+ненастроенные триггеры любого поддерживаемого типа.
 
 Строковые триггеры сравниваются по точным байтам с учётом регистра, Enum —
 по классу и конкретному варианту. Строка и Enum с тем же backing value —

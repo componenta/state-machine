@@ -33,7 +33,7 @@ use Componenta\StateMachine\{Definition, StateMachine, Transition};
 
 enum OrderStatus { case Pending; case Paid; case Cancelled; }
 
-$machine = new StateMachine(new Definition(OrderStatus::Pending, [
+$machine = new StateMachine(new Definition(OrderStatus::class, OrderStatus::Pending, [
     new Transition(OrderStatus::Pending, 'pay', OrderStatus::Paid),
     new Transition(OrderStatus::Pending, 'cancel', OrderStatus::Cancelled),
 ]));
@@ -85,6 +85,11 @@ trigger types in static analysis.
 | `Definition::transitionsFrom(state)` | Structural outgoing edges, in declaration order |
 | `Definition::triggersFrom(state)` | Distinct structural triggers, in first declaration order |
 | `Definition::candidates(state, trigger)` | Structural edges matching the pair, without running guards |
+
+The explicit enum class argument (e.g. `OrderStatus::class`) lets PHPStan infer
+the entire state enum, including cases with no edges. The initial case must
+belong to that enum. Unconfigured triggers of any supported type remain valid
+queries; the generic trigger type describes the configured graph.
 
 `Definition::$initial` is the explicit initial enum case, not an internally
 stored current state. `Transition` has readonly `from`, `trigger`, `to`, `guard`

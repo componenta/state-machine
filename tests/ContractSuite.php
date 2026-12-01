@@ -16,6 +16,8 @@ enum Action: string { case Pay = 'pay'; case Cancel = 'cancel'; }
 enum OtherAction: string { case Pay = 'pay'; }
 enum IntState: int { case Start = 0; case Finish = 1; }
 enum IntAction: int { case Run = 0; }
+enum Split { case TailEnd; }
+enum SplitTail { case End; }
 
 final class ContractSuite
 {
@@ -49,7 +51,7 @@ final class ContractSuite
     {
         yield 'named edge and isolated states are explicit and immutable' => static function (): void {
             $edge = new Transition(Status::Pending, Action::Pay, Status::Paid);
-            $graph = new Definition(Status::Pending, [$edge]);
+            $graph = new Definition(Status::class, Status::Pending, [$edge]);
             self::same(Status::Pending, $graph->initial);
             self::same([Status::Pending, Status::Paid, Status::Cancelled, Status::Isolated], $graph->states());
             self::same([$edge], $graph->transitions());
@@ -59,7 +61,7 @@ final class ContractSuite
         };
         yield 'named transition returns the next state without modifying a subject' => static function (): void {
             $edge = new Transition(Status::Pending, Action::Pay, Status::Paid);
-            $machine = new StateMachine(new Definition(Status::Pending, [$edge]));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$edge]));
             $state = Status::Pending;
             $decision = $machine->decide($state, Action::Pay);
             self::same(DecisionStatus::Allowed, $decision->status);
@@ -87,7 +89,7 @@ final class ContractSuite
                     return $context === 'declined' ? GuardDecision::allow() : GuardDecision::deny('not-declined');
                 },
             ));
-            $graph = new Definition(Status::Pending, [$pay, $cancel]);
+            $graph = new Definition(Status::class, Status::Pending, [$pay, $cancel]);
             $machine = new StateMachine($graph);
             self::same([$pay, $cancel], $graph->candidates(Status::Pending, Action::Pay));
             self::same([], $calls);
@@ -110,7 +112,7 @@ final class ContractSuite
             $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::allow());
             $a = new Transition(Status::Pending, 'resolve', Status::Paid, $guard);
             $b = new Transition(Status::Pending, 'resolve', Status::Cancelled, $guard);
-            $machine = new StateMachine(new Definition(Status::Pending, [$a, $b]));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$a, $b]));
             $decision = $machine->decide(Status::Pending, 'resolve');
             self::same(DecisionStatus::Ambiguous, $decision->status);
             self::same(null, $decision->transition);
@@ -125,9 +127,9 @@ final class ContractSuite
             self::throws(InvalidArgumentException::class, fn () => new Transition(Status::Pending, 'pay', OtherStatus::Paid));
             self::throws(InvalidArgumentException::class, fn () => new Transition(Status::Pending, '', Status::Paid));
             $edge = new Transition(OtherStatus::Pending, 'pay', OtherStatus::Paid);
-            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$edge]));
-            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, ['bad']));
-            $graph = new Definition(Status::Pending, []);
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::class, Status::Pending, [$edge]));
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::class, Status::Pending, ['bad']));
+            $graph = new Definition(Status::class, Status::Pending, []);
             self::throws(InvalidArgumentException::class, fn () => $graph->candidates(Status::Pending, ''));
             self::throws(InvalidArgumentException::class, fn () => $graph->candidates(OtherStatus::Pending, 'pay'));
             self::throws(InvalidArgumentException::class, fn () => $graph->transitionsFrom(OtherStatus::Pending));
@@ -144,12 +146,12 @@ final class ContractSuite
             $c = new Transition(Status::Pending, 'go', Status::Paid, $guard);
             $d = new Transition(Status::Pending, 'go', Status::Cancelled);
             foreach ([[$a, $a], [$a, $b], [$b, $a], [$b, $d], [$a, $d], [$c, $c]] as $edges) {
-                self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, $edges));
+                self::throws(InvalidArgumentException::class, fn () => new Definition(Status::class, Status::Pending, $edges));
             }
             $anotherGuard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::deny('denied'));
             $duplicate = new Transition(Status::Pending, 'go', Status::Paid, $anotherGuard);
-            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$c, $duplicate]));
-            self::same([$b, $c], (new Definition(Status::Pending, [$b, $c]))->transitions());
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::class, Status::Pending, [$c, $duplicate]));
+            self::same([$b, $c], (new Definition(Status::class, Status::Pending, [$b, $c]))->transitions());
         };
         yield 'enum and string triggers have exact noncolliding identities' => static function (): void {
             $triggers = [Action::Pay, OtherAction::Pay, 'pay', 'Pay', '0', '00', "\0", 'e:' . Action::class . ':Pay', IntAction::Run, 'Run'];
@@ -157,7 +159,7 @@ final class ContractSuite
             foreach ($triggers as $i => $trigger) {
                 $edges[] = new Transition(Status::Pending, $trigger, $i % 2 === 0 ? Status::Paid : Status::Cancelled);
             }
-            $graph = new Definition(Status::Pending, $edges);
+            $graph = new Definition(Status::class, Status::Pending, $edges);
             $machine = new StateMachine($graph);
             self::same($triggers, $graph->triggersFrom(Status::Pending));
             foreach ($triggers as $i => $trigger) {
@@ -167,10 +169,20 @@ final class ContractSuite
             self::same(false, $machine->can(Status::Pending, ' pay'));
             self::same(false, $machine->can(Status::Pending, Action::Cancel));
         };
+        yield 'enum class and case boundaries cannot alias even when concatenated names match' => static function (): void {
+            $first = new Transition(Status::Pending, Split::TailEnd, Status::Paid);
+            $second = new Transition(Status::Pending, SplitTail::End, Status::Cancelled);
+            $definition = new Definition(Status::class, Status::Pending, [$first, $second]);
+            $machine = new StateMachine($definition);
+            self::same([$first], $definition->candidates(Status::Pending, Split::TailEnd));
+            self::same([$second], $definition->candidates(Status::Pending, SplitTail::End));
+            self::same(Status::Paid, $machine->next(Status::Pending, Split::TailEnd));
+            self::same(Status::Cancelled, $machine->next(Status::Pending, SplitTail::End));
+        };
         yield 'integer backed states and explicit self loops remain native enum cases' => static function (): void {
             $stay = new Transition(IntState::Start, IntAction::Run, IntState::Start);
             $finish = new Transition(IntState::Start, 'finish', IntState::Finish);
-            $machine = new StateMachine(new Definition(IntState::Start, [$stay, $finish]));
+            $machine = new StateMachine(new Definition(IntState::class, IntState::Start, [$stay, $finish]));
             self::same(IntState::Start, $machine->next(IntState::Start, IntAction::Run));
             self::same(IntState::Finish, $machine->next(IntState::Start, 'finish'));
             self::same(false, $machine->can(IntState::Finish, IntAction::Run));
@@ -186,7 +198,7 @@ final class ContractSuite
                 ++$reads; yield 'duplicate' => $b;
                 ++$reads; yield 0 => $c;
             })();
-            $graph = new Definition(Status::Pending, $source);
+            $graph = new Definition(Status::class, Status::Pending, $source);
             self::same(3, $reads);
             self::same([$a, $b, $c], $graph->transitions());
             self::same([$a, $c], $graph->transitionsFrom(Status::Pending));
@@ -208,7 +220,7 @@ final class ContractSuite
             $b = new Transition(Status::Pending, 'cancel', Status::Cancelled, $guard('b', false));
             $c = new Transition(Status::Pending, 'choose', Status::Cancelled, $guard('c', false));
             $d = new Transition(Status::Paid, 'finish', Status::Cancelled, $guard('d', true));
-            $graph = new Definition(Status::Pending, [$a, $b, $c, $d]);
+            $graph = new Definition(Status::class, Status::Pending, [$a, $b, $c, $d]);
             $machine = new StateMachine($graph);
             self::same([$a, $b, $c], $graph->transitionsFrom(Status::Pending));
             self::same(['choose', 'cancel'], $graph->triggersFrom(Status::Pending));
@@ -229,20 +241,20 @@ final class ContractSuite
             $b = new Transition(Status::Pending, 'go', Status::Cancelled, new CallbackGuard(static function () use (&$calls, $failure): never {
                 $calls[] = 'second'; throw $failure;
             }));
-            $machine = new StateMachine(new Definition(Status::Pending, [$a, $b]));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$a, $b]));
             self::same($failure, self::throws(RuntimeException::class, fn () => $machine->next(Status::Pending, 'go')));
             self::same(['first', 'second'], $calls);
             self::same(DecisionStatus::Unavailable, $machine->decide(Status::Paid, 'go')->status);
             self::same(['first', 'second'], $calls);
             $bad = new Transition(Status::Pending, 'bad', Status::Paid, new CallbackGuard(static fn () => true));
-            $machine = new StateMachine(new Definition(Status::Pending, [$bad]));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$bad]));
             self::throws(\TypeError::class, fn () => $machine->can(Status::Pending, 'bad'));
         };
         yield 'guard verdicts are not cached and earlier decisions are stable snapshots' => static function (): void {
             $context = (object) ['approved' => false];
             $guard = new CallbackGuard(static fn ($ctx): GuardDecision => $ctx->approved ? GuardDecision::allow() : GuardDecision::deny('not-approved'));
             $edge = new Transition(Status::Pending, 'pay', Status::Paid, $guard);
-            $machine = new StateMachine(new Definition(Status::Pending, [$edge]));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$edge]));
             $old = $machine->decide(Status::Pending, 'pay', $context);
             self::same(DecisionStatus::Blocked, $old->status);
             $context->approved = true;
@@ -259,7 +271,7 @@ final class ContractSuite
                 return $machine->next(Status::Paid, 'cancel') === Status::Cancelled ? GuardDecision::allow() : GuardDecision::deny('nested');
             }));
             $b = new Transition(Status::Paid, 'cancel', Status::Cancelled);
-            $machine = new StateMachine(new Definition(Status::Pending, [$a, $b]));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$a, $b]));
             $fiber = new \Fiber(static fn () => $machine->next(Status::Pending, 'go', 'suspend'));
             $fiber->start();
             self::same(Status::Cancelled, $machine->next(Status::Paid, 'cancel'));
@@ -278,7 +290,7 @@ final class ContractSuite
         yield 'configuration and decisions cannot bypass invariants via native serialization' => static function (): void {
             $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::allow());
             $transition = new Transition(Status::Pending, 'pay', Status::Paid, $guard);
-            $graph = new Definition(Status::Pending, [$transition]);
+            $graph = new Definition(Status::class, Status::Pending, [$transition]);
             $machine = new StateMachine($graph);
             $decision = $machine->decide(Status::Pending, 'pay');
             foreach ([$guard, $transition, $graph, $machine, $decision, $decision->evaluations[0], GuardDecision::allow()] as $object) {
@@ -287,6 +299,18 @@ final class ContractSuite
                 self::throws(\LogicException::class, fn () => unserialize(sprintf('O:%d:"%s":0:{}', strlen($class), $class)));
             }
         };
+        yield 'declared enum class anchors all states and rejects a mismatched initial state' => static function (): void {
+            $definition = new Definition(Status::class, Status::Pending, []);
+            self::same(Status::cases(), $definition->states());
+            $machine = new StateMachine($definition);
+            self::same(DecisionStatus::Unavailable, $machine->decide(Status::Isolated, OtherAction::Pay)->status);
+            self::throws(InvalidArgumentException::class, fn () => new Definition(OtherStatus::class, Status::Pending, []));
+            self::throws(InvalidArgumentException::class, fn () => new Definition(\UnitEnum::class, Status::Pending, []));
+            self::throws(InvalidArgumentException::class, fn () => new Definition('NotAnEnum', Status::Pending, []));
+            $alias = __NAMESPACE__ . '\\StatusAliasForGraph';
+            class_alias(Status::class, $alias);
+            self::same(Status::cases(), (new Definition($alias, Status::Pending, []))->states());
+        };
         yield 'duplicate edges and unconditional conflicts are scoped to exactly one state and trigger' => static function (): void {
             $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::deny('blocked'));
             $a = new Transition(Status::Pending, 'choose', Status::Paid, $guard);
@@ -294,14 +318,14 @@ final class ContractSuite
             $c = new Transition(Status::Pending, Action::Pay, Status::Paid);
             $d = new Transition(Status::Pending, 'choose', Status::Cancelled, $guard);
             $e = new Transition(Status::Pending, 'choose', Status::Isolated, $guard);
-            $definition = new Definition(Status::Pending, [$a, $b, $c, $d, $e]);
+            $definition = new Definition(Status::class, Status::Pending, [$a, $b, $c, $d, $e]);
             self::same([$a, $d, $e], $definition->candidates(Status::Pending, 'choose'));
             self::same([$b], $definition->candidates(Status::Paid, 'choose'));
             self::same([$c], $definition->candidates(Status::Pending, Action::Pay));
             self::same(['choose', Action::Pay], $definition->triggersFrom(Status::Pending));
-            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$a, $b, $c, $d, $e, $a]));
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::class, Status::Pending, [$a, $b, $c, $d, $e, $a]));
             $unconditional = new Transition(Status::Pending, 'choose', Status::Pending);
-            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$a, $b, $c, $d, $e, $unconditional]));
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::class, Status::Pending, [$a, $b, $c, $d, $e, $unconditional]));
         };
         yield 'configuration and rejection failures redact guard-bearing arguments in library trace frames' => static function (): void {
             $previous = ini_get('zend.exception_ignore_args');
@@ -310,12 +334,12 @@ final class ContractSuite
                 $secret = 'private-guard-configuration';
                 $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::deny($secret));
                 $edge = new Transition(Status::Pending, 'go', Status::Paid, $guard);
-                $definition = new Definition(Status::Pending, [$edge]);
+                $definition = new Definition(Status::class, Status::Pending, [$edge]);
                 $decision = (new StateMachine($definition))->decide(Status::Pending, 'go');
-                $allowed = (new StateMachine(new Definition(Status::Pending, [new Transition(Status::Pending, 'go', Status::Paid)])))->decide(Status::Pending, 'go');
+                $allowed = (new StateMachine(new Definition(Status::class, Status::Pending, [new Transition(Status::Pending, 'go', Status::Paid)])))->decide(Status::Pending, 'go');
                 $cases = [
                     [fn () => new Transition(Status::Pending, 'go', OtherStatus::Paid, $guard), Transition::class, 3],
-                    [fn () => new Definition(Status::Pending, [$edge, $edge]), Definition::class, 1],
+                    [fn () => new Definition(Status::class, Status::Pending, [$edge, $edge]), Definition::class, 2],
                     [fn () => new TransitionRejectedException($allowed), TransitionRejectedException::class, 0],
                 ];
                 foreach ($cases as [$call, $class, $index]) {
@@ -331,7 +355,7 @@ final class ContractSuite
             }
         };
         yield 'rejected transition exceptions cannot be restored without their diagnostic invariant' => static function (): void {
-            $machine = new StateMachine(new Definition(Status::Pending, []));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, []));
             $failure = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Pending, 'missing'));
             self::throws(\LogicException::class, fn () => serialize($failure));
             $class = TransitionRejectedException::class;
@@ -361,7 +385,7 @@ final class ContractSuite
                     }
                 }
                 $edges = $random->shuffleArray($edges);
-                $graph = new Definition(Status::Pending, $edges);
+                $graph = new Definition(Status::class, Status::Pending, $edges);
                 $machine = new StateMachine($graph);
                 self::same($edges, $graph->transitions());
                 foreach ($states as $source) {
@@ -417,7 +441,7 @@ final class ContractSuite
                         },
                     ));
                 }
-                $machine = new StateMachine(new Definition(Status::Pending, $edges));
+                $machine = new StateMachine(new Definition(Status::class, Status::Pending, $edges));
                 $decision = $machine->decide(Status::Pending, 'resolve', $mask);
                 self::same($status, $decision->status);
                 self::same($next, $decision->transition?->to);
@@ -449,7 +473,7 @@ final class ContractSuite
                     return $context === 42 ? GuardDecision::allow() : GuardDecision::deny('wrong-context');
                 }
             };
-            $machine = new StateMachine(new Definition(Status::Pending, [new Transition(Status::Pending, 'pay', Status::Paid, $guard)]));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [new Transition(Status::Pending, 'pay', Status::Paid, $guard)]));
             self::same(Status::Paid, $machine->next(Status::Pending, 'pay', 42));
             self::same('wrong-context', $machine->decide(Status::Pending, 'pay', '42')->evaluations[0]->verdict->reason);
         };

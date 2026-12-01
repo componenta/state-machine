@@ -20,9 +20,10 @@ final readonly class StateMachine
     public function __construct(public Definition $definition) {}
 
     /**
+     * @template TRequested of string|UnitEnum
      * @param TState $state
-     * @param TTrigger $trigger
-     * @return Decision<TState, TTrigger>
+     * @param TRequested $trigger
+     * @return Decision<TState, TTrigger|TRequested>
      */
     public function decide(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): Decision
     {
@@ -36,7 +37,6 @@ final readonly class StateMachine
 
     /**
      * @param TState $state
-     * @param TTrigger $trigger
      */
     public function can(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): bool
     {
@@ -45,7 +45,6 @@ final readonly class StateMachine
 
     /**
      * @param TState $state
-     * @param TTrigger $trigger
      * @return TState
      * @throws TransitionRejectedException When no unique transition is enabled.
      */

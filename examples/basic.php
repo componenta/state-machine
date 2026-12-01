@@ -18,7 +18,7 @@ enum PaymentOutcome
     case Rejected;
 }
 
-$machine = new StateMachine(new Definition(OrderStatus::Pending, [
+$machine = new StateMachine(new Definition(OrderStatus::class, OrderStatus::Pending, [
     new Transition(OrderStatus::Pending, 'settle', OrderStatus::Paid, new CallbackGuard(
         static fn (mixed $context): GuardDecision => $context === PaymentOutcome::Confirmed
             ? GuardDecision::allow() : GuardDecision::deny('payment-not-confirmed'),

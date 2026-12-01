@@ -14,5 +14,6 @@ enum ForeignTrigger { case Pay; }
 function invalidArguments(StateMachine $machine): void
 {
     $machine->next(ForeignState::Pending, ExpectedTrigger::Pay);
+    // A foreign trigger is a valid unconfigured trigger at runtime.
     $machine->next(ExpectedState::Pending, ForeignTrigger::Pay);
 }
