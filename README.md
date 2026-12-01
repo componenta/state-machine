@@ -177,6 +177,8 @@ composer analyse
 php examples/basic.php
 # Dependency-free contract test runner:
 php tests/run.php
+# Exhaustive graph and decision configuration checks:
+php tests/extended/configuration.php
 # Dependency-free microbenchmark:
 php benchmarks/run.php
 ```
@@ -190,8 +192,14 @@ full JSON report, independently of mutation IDs and line numbers. CI enforces
 full and covered MSI; no source files are excluded. The independent linear
 oracle covers heterogeneous graphs with string/enum and binary triggers,
 up to eight alternatives per group, all resolution methods, and diagnostic
-identity. Contract tests also cover every combination of three guarded
-alternatives and overlapping Fiber calls. Benchmarks report median timings and
+identity. Contract tests also cover all verdict combinations for up to eight
+guarded alternatives, failure positions and overlapping/cancelled Fiber calls.
+The dependency-free extended oracle exhausts ordered sequences of up to four
+entries from fixed graph and evaluation catalogs, checks rejection of malformed
+configurations, first-conflict detection, ordering and diagnostic invariants.
+CI runs it on both supported PHP versions outside the mutation loop. The
+standalone runner fails on unexpected PHP diagnostics and empty test runs;
+control scenarios verify its exit codes. Benchmarks report median timings and
 memory use, without environment-dependent timing thresholds. No stateful
 integration is included.
 

@@ -25,6 +25,7 @@ jobs:
           php examples/basic.php
           php tests/check-coverage-controls.php
           php tests/check-runner-controls.php
+          php tests/extended/configuration.php
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
       - run: composer analyse
