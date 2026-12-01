@@ -706,6 +706,57 @@ final class ContractSuite
             self::same(DecisionStatus::Allowed, $single->status);
             self::same($unconditional->transition, $single->transition);
         };
+        yield 'single candidate fast paths preserve guard calls and complete failure diagnostics' => static function (): void {
+            $allow = GuardDecision::allow();
+            $deny = GuardDecision::deny('denied');
+            $calls = [];
+            $edge = new Transition(Status::Pending, 'pay', Status::Paid, new CallbackGuard(
+                static function (mixed $context) use ($allow, $deny, &$calls): GuardDecision {
+                    $calls[] = $context;
+                    return $context === true ? $allow : $deny;
+                },
+            ));
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$edge]));
+            self::same(true, $machine->can(Status::Pending, 'pay', true));
+            self::same(false, $machine->can(Status::Pending, 'pay', false));
+            self::same(Status::Paid, $machine->next(Status::Pending, 'pay', true));
+            $failure = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Pending, 'pay', false));
+            self::same([true, false, true, false], $calls);
+            self::same(Status::Pending, $failure->decision->from);
+            self::same('pay', $failure->decision->trigger);
+            self::same(DecisionStatus::Blocked, $failure->decision->status);
+            self::same(null, $failure->decision->transition);
+            self::same(1, count($failure->decision->evaluations));
+            self::same($edge, $failure->decision->evaluations[0]->transition);
+            self::same($deny, $failure->decision->evaluations[0]->verdict);
+            foreach (['can', 'next', 'decide'] as $method) {
+                self::throws(InvalidArgumentException::class, fn () => $machine->$method(Status::Pending, ''));
+                self::throws(InvalidArgumentException::class, fn () => $machine->$method(OtherStatus::Pending, 'pay'));
+            }
+            self::same([true, false, true, false], $calls);
+        };
+        yield 'resolution cannot skip later guards even when ambiguity is already certain' => static function (): void {
+            $cause = new RuntimeException('late failure');
+            $calls = [];
+            $edges = [];
+            foreach ([Status::Paid, Status::Cancelled, Status::Isolated, Status::Pending] as $i => $target) {
+                $edges[] = new Transition(Status::Pending, 'go', $target, new CallbackGuard(
+                    static function (mixed $context) use (&$calls, $cause, $i): GuardDecision {
+                        $calls[] = $i;
+                        if ($i === 2) {
+                            throw $cause;
+                        }
+                        return GuardDecision::allow();
+                    },
+                ));
+            }
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, $edges));
+            foreach (['can', 'next', 'decide'] as $method) {
+                $calls = [];
+                self::same($cause, self::throws(RuntimeException::class, fn () => $machine->$method(Status::Pending, 'go')));
+                self::same([0, 1, 2], $calls);
+            }
+        };
         yield 'user guard implementations need no dependency on the machine or graph' => static function (): void {
             $guard = new class implements \Componenta\StateMachine\GuardInterface {
                 #[\Override]

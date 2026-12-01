@@ -27,14 +27,7 @@ final readonly class StateMachine
      */
     public function decide(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): Decision
     {
-        $evaluations = [];
-        foreach ($this->definition->candidates($state, $trigger) as $edge) {
-            // Every candidate has exactly the requested trigger identity.
-            /** @var Transition<TState, TRequested> $edge */
-            $verdict = $edge->guard === null ? GuardDecision::allow() : $edge->guard->evaluate($context);
-            $evaluations[] = new TransitionEvaluation($edge, $verdict);
-        }
-        return new Decision($state, $trigger, $evaluations);
+        return $this->evaluateCandidates($state, $trigger, $this->definition->candidates($state, $trigger), $context);
     }
 
     /**
@@ -42,7 +35,13 @@ final readonly class StateMachine
      */
     public function can(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): bool
     {
-        return $this->decide($state, $trigger, $context)->status === DecisionStatus::Allowed;
+        $enabledCount = 0;
+        foreach ($this->definition->candidates($state, $trigger) as $edge) {
+            if ($edge->guard === null || $edge->guard->evaluate($context)->isAllowed()) {
+                ++$enabledCount;
+            }
+        }
+        return $enabledCount === 1;
     }
 
     /**
@@ -52,7 +51,19 @@ final readonly class StateMachine
      */
     public function next(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): UnitEnum
     {
-        $decision = $this->decide($state, $trigger, $context);
+        $candidates = $this->definition->candidates($state, $trigger);
+        if (count($candidates) === 1) {
+            $edge = $candidates[0];
+            if ($edge->guard === null) {
+                return $edge->to;
+            }
+            $verdict = $edge->guard->evaluate($context);
+            if ($verdict->isAllowed()) {
+                return $edge->to;
+            }
+            throw new TransitionRejectedException(new Decision($state, $trigger, [new TransitionEvaluation($edge, $verdict)]));
+        }
+        $decision = $this->evaluateCandidates($state, $trigger, $candidates, $context);
         if ($decision->transition === null) {
             throw new TransitionRejectedException($decision);
         }
@@ -70,5 +81,24 @@ final readonly class StateMachine
             $decisions[] = $this->decide($state, $trigger, $context);
         }
         return $decisions;
+    }
+
+    /**
+     * @template TRequested of string|UnitEnum
+     * @param TState $state
+     * @param TRequested $trigger
+     * @param list<Transition<TState, string|UnitEnum>> $candidates
+     * @return Decision<TState, TRequested>
+     */
+    private function evaluateCandidates(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] array $candidates, #[\SensitiveParameter] mixed $context): Decision
+    {
+        $evaluations = [];
+        foreach ($candidates as $edge) {
+            // Every candidate has exactly the requested trigger identity.
+            /** @var Transition<TState, TRequested> $edge */
+            $verdict = $edge->guard === null ? GuardDecision::allow() : $edge->guard->evaluate($context);
+            $evaluations[] = new TransitionEvaluation($edge, $verdict);
+        }
+        return new Decision($state, $trigger, $evaluations);
     }
 }
