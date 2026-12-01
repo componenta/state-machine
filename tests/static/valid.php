@@ -95,3 +95,33 @@ function exactUnavailableStringDecision(): Decision
     ]));
     return $machine->decide(Status::Pending, 'missing');
 }
+
+/** @return list<Transition<Status, Command::Pay>> */
+function exactEnumCandidates(): array
+{
+    $definition = new Definition(Status::class, Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+        new Transition(Status::Pending, Command::Cancel, Status::Isolated),
+    ]);
+    return $definition->candidates(Status::Pending, Command::Pay);
+}
+
+/** @return list<Transition<Status, string>> */
+function exactStringCandidates(string $trigger): array
+{
+    $definition = new Definition(Status::class, Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+        new Transition(Status::Pending, 'cancel', Status::Isolated),
+    ]);
+    return $definition->candidates(Status::Pending, $trigger);
+}
+
+/** @return list<Transition<Status, Command>> */
+function configuredCandidatesRemainTyped(string|\UnitEnum $trigger): array
+{
+    $definition = new Definition(Status::class, Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+        new Transition(Status::Pending, Command::Cancel, Status::Isolated),
+    ]);
+    return $definition->candidates(Status::Pending, $trigger);
+}
