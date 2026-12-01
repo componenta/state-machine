@@ -76,3 +76,22 @@ function buildFromGeneralConfiguration(\UnitEnum $initial, iterable $edges): Def
     // The constructor validates the configuration against Status::class.
     return new Definition(Status::class, $initial, $edges);
 }
+
+/** @return Decision<Status, Command::Pay> */
+function exactRequestedEnumDecision(): Decision
+{
+    $machine = new StateMachine(new Definition(Status::class, Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+        new Transition(Status::Pending, Command::Cancel, Status::Isolated),
+    ]));
+    return $machine->decide(Status::Pending, Command::Pay);
+}
+
+/** @return Decision<Status, 'missing'> */
+function exactUnavailableStringDecision(): Decision
+{
+    $machine = new StateMachine(new Definition(Status::class, Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+    ]));
+    return $machine->decide(Status::Pending, 'missing');
+}
