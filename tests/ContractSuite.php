@@ -236,6 +236,71 @@ final class ContractSuite
             self::same([$a, $b, $c], $graph->transitions());
             self::same(3, $reads);
         };
+        yield 'referenced input entries and returned graph lists cannot rewrite the graph' => static function (): void {
+            $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::allow());
+            $a = new Transition(Status::Pending, Action::Pay, Status::Paid, $guard);
+            $b = new Transition(Status::Pending, Action::Pay, Status::Cancelled, $guard);
+            $c = new Transition(Status::Paid, 'return', Status::Pending);
+            $first = $a;
+            $second = $b;
+            $source = [&$first, &$second, $c];
+            $graph = new Definition(Status::class, Status::Pending, $source);
+            $machine = new StateMachine($graph);
+            $decision = $machine->decide(Status::Pending, Action::Pay);
+
+            $first = $c;
+            $second = $a;
+            $source[] = new Transition(Status::Isolated, 'leave', Status::Pending);
+            $all = $graph->transitions();
+            $outgoing = $graph->transitionsFrom(Status::Pending);
+            $candidates = $graph->candidates(Status::Pending, Action::Pay);
+            $triggers = $graph->triggersFrom(Status::Pending);
+            $states = $graph->states();
+            $evaluations = $decision->evaluations;
+            $all[0] = $c;
+            $outgoing[0] = $c;
+            $candidates[1] = $c;
+            $triggers[0] = 'return';
+            $states[0] = Status::Isolated;
+            array_pop($evaluations);
+
+            self::same([$a, $b, $c], $graph->transitions());
+            self::same([$a, $b], $graph->transitionsFrom(Status::Pending));
+            self::same([$a, $b], $graph->candidates(Status::Pending, Action::Pay));
+            self::same([Action::Pay], $graph->triggersFrom(Status::Pending));
+            self::same([Status::Pending, Status::Paid, Status::Cancelled, Status::Isolated], $graph->states());
+            self::same([], $graph->transitionsFrom(Status::Isolated));
+            self::same(DecisionStatus::Ambiguous, $decision->status);
+            self::same([$a, $b], array_map(static fn ($evaluation) => $evaluation->transition, $decision->evaluations));
+            self::same(DecisionStatus::Ambiguous, $machine->decide(Status::Pending, Action::Pay)->status);
+            self::same(Status::Pending, $machine->next(Status::Paid, 'return'));
+        };
+        yield 'a compiled graph does not retain its iterator aggregate or iterator' => static function (): void {
+            $edge = new Transition(Status::Pending, 'pay', Status::Paid);
+            $source = new class($edge) implements \IteratorAggregate {
+                public int $opens = 0;
+                public ?\WeakReference $iterator = null;
+
+                public function __construct(private Transition $edge) {}
+
+                #[\Override]
+                public function getIterator(): \Traversable
+                {
+                    ++$this->opens;
+                    $iterator = new \ArrayIterator([$this->edge]);
+                    $this->iterator = \WeakReference::create($iterator);
+                    return $iterator;
+                }
+            };
+            $reference = \WeakReference::create($source);
+            $graph = new Definition(Status::class, Status::Pending, $source);
+            self::same(1, $source->opens);
+            self::same(null, $source->iterator->get());
+            unset($source);
+            self::same(null, $reference->get());
+            self::same([$edge], $graph->transitions());
+            self::same(Status::Paid, (new StateMachine($graph))->next(Status::Pending, 'pay'));
+        };
         yield 'decisionsFrom groups by trigger in first declaration order and does not evaluate unrelated guards' => static function (): void {
             $calls = [];
             $guard = static function (string $name, bool $allowed) use (&$calls): CallbackGuard {
