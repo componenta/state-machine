@@ -46,3 +46,13 @@ function cannotWidenStateDomain(): void
     widerStateDefinition($definition); // expect-argument-type
     widerStateMachine(new StateMachine($definition)); // expect-argument-type
 }
+
+function malformedGraphConstruction(): void
+{
+    // Both calls must be rejected at runtime. Observe what PHPStan infers.
+    new Definition(ExpectedState::class, ForeignState::Pending, []); // expect-argument-type
+    new Definition(ExpectedState::class, ExpectedState::Pending, [
+        new Transition(ForeignState::Pending, ExpectedTrigger::Pay, ForeignState::Pending),
+    ]); // expect-argument-type
+    new Transition(ExpectedState::Pending, ExpectedTrigger::Pay, ForeignState::Pending); // expect-argument-type
+}
