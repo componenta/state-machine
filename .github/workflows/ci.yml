@@ -53,10 +53,24 @@ jobs:
         with:
           php-version: '8.5'
           coverage: pcov
-          tools: composer:v2, infection:0.35.14
+          tools: composer:v2
       - run: composer install --no-interaction --prefer-dist
-      - run: infection --version
-      - run: infection --no-interaction --logger-json=infection-details.json
+      - name: Download and verify pinned Infection 0.35.14
+        run: |
+          phar="$RUNNER_TEMP/infection.phar"
+          sha=59d090fdb0f0076b724dc2b8e72c0e890a04850a4b498ebddf215f3c759abe8b
+          for attempt in 1 2 3; do
+            if curl --fail --location --silent --show-error --retry 2 --retry-all-errors --connect-timeout 15 --max-time 120 \
+              --output "$phar" https://github.com/infection/infection/releases/download/0.35.14/infection.phar \
+              && printf '%s  %s\n' "$sha" "$phar" | sha256sum --check; then
+              php "$phar" --version
+              exit 0
+            fi
+            rm -f "$phar"
+          done
+          echo "Unable to download a verified Infection release" >&2
+          exit 1
+      - run: php "$RUNNER_TEMP/infection.phar" --no-interaction --logger-json=infection-details.json
       - name: Verify mutation runner with positive and negative controls
         run: php tests/check-mutation-controls.php infection-details.json
       - name: Report mutations
