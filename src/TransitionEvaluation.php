@@ -18,5 +18,9 @@ final readonly class TransitionEvaluation
     public function __construct(
         #[\SensitiveParameter] public Transition $transition,
         #[\SensitiveParameter] public GuardDecision $verdict,
-    ) {}
+    ) {
+        if ($transition->guard === null && !$verdict->isAllowed()) {
+            throw new \InvalidArgumentException('An unconditional transition cannot be denied.');
+        }
+    }
 }

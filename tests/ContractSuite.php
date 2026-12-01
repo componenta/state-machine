@@ -679,6 +679,33 @@ final class ContractSuite
                 self::same(12, $calls);
             };
         }
+        yield 'direct decision construction rejects inconsistent snapshots' => static function (): void {
+            $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::allow());
+            $allow = GuardDecision::allow();
+            $deny = GuardDecision::deny('blocked');
+            $first = new \Componenta\StateMachine\TransitionEvaluation(new Transition(Status::Pending, 'pay', Status::Paid, $guard), $allow);
+            $second = new \Componenta\StateMachine\TransitionEvaluation(new Transition(Status::Pending, 'pay', Status::Cancelled, $guard), $deny);
+            $sameTarget = new \Componenta\StateMachine\TransitionEvaluation(new Transition(Status::Pending, 'pay', Status::Paid, $guard), $deny);
+            $foreign = new \Componenta\StateMachine\TransitionEvaluation(new Transition(OtherStatus::Pending, 'pay', OtherStatus::Paid, $guard), $allow);
+            $otherSource = new \Componenta\StateMachine\TransitionEvaluation(new Transition(Status::Cancelled, 'pay', Status::Paid, $guard), $allow);
+            $otherTrigger = new \Componenta\StateMachine\TransitionEvaluation(new Transition(Status::Pending, Action::Pay, Status::Paid, $guard), $allow);
+            $unconditional = new \Componenta\StateMachine\TransitionEvaluation(new Transition(Status::Pending, 'pay', Status::Isolated), $allow);
+            foreach ([[$foreign], [$otherSource], [$otherTrigger], [$first, $first], [$first, $sameTarget], [$first, $unconditional], [$unconditional, $first], [new \stdClass()]] as $evaluations) {
+                self::throws(InvalidArgumentException::class, fn () => new \Componenta\StateMachine\Decision(Status::Pending, 'pay', $evaluations));
+            }
+            self::throws(InvalidArgumentException::class, fn () => new \Componenta\StateMachine\Decision(Status::Pending, '', []));
+            self::throws(InvalidArgumentException::class, fn () => new \Componenta\StateMachine\TransitionEvaluation($unconditional->transition, $deny));
+
+            $entry = $first;
+            $snapshot = new \Componenta\StateMachine\Decision(Status::Pending, 'pay', [&$entry, $second]);
+            $entry = $second;
+            self::same([$first, $second], $snapshot->evaluations);
+            self::same(DecisionStatus::Allowed, $snapshot->status);
+            self::same($first->transition, $snapshot->transition);
+            $single = new \Componenta\StateMachine\Decision(Status::Pending, 'pay', [$unconditional]);
+            self::same(DecisionStatus::Allowed, $single->status);
+            self::same($unconditional->transition, $single->transition);
+        };
         yield 'user guard implementations need no dependency on the machine or graph' => static function (): void {
             $guard = new class implements \Componenta\StateMachine\GuardInterface {
                 #[\Override]
