@@ -10,8 +10,10 @@ jobs:
       matrix:
         php: ['8.4', '8.5']
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ matrix.php }}
           coverage: pcov
@@ -27,14 +29,20 @@ jobs:
           fi
           cat static-negative.json
           php tests/static/check-invalid.php static-negative.json
-      - run: composer test -- --coverage-text
+      - run: composer test -- --coverage-text=coverage-report.txt --colors=never
+      - name: Enforce line coverage
+        run: |
+          cat coverage-report.txt
+          php tests/check-coverage.php coverage-report.txt line
       - run: composer test:standalone
       - run: php examples/basic.php
   mutation:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.5'
           coverage: pcov
@@ -52,12 +60,18 @@ jobs:
   branches:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: '8.5'
           coverage: xdebug
           ini-values: opcache.enable_cli=0
           tools: composer:v2
       - run: composer install --no-interaction --prefer-dist
-      - run: XDEBUG_MODE=coverage vendor/bin/phpunit --path-coverage --coverage-text
+      - run: XDEBUG_MODE=coverage vendor/bin/phpunit --path-coverage --coverage-text=coverage-report.txt --colors=never
+      - name: Enforce line, branch and path coverage
+        run: |
+          cat coverage-report.txt
+          php tests/check-coverage.php coverage-report.txt path
