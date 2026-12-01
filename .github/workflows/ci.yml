@@ -23,6 +23,7 @@ jobs:
           test ! -e vendor/autoload.php
           php tests/run.php
           php examples/basic.php
+          php tests/check-coverage-controls.php
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
       - run: composer analyse
