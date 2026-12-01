@@ -4,3 +4,5 @@
 /.phpunit.result.cache
 /infection.log
 /infection-summary.json
+/static-negative.json
+/infection.json5

@@ -118,7 +118,10 @@ The graph and decisions do not retain the current entity or context. Guard
 objects are shared collaborators; keep their predicates free of side effects.
 Guard results are not cached, so calling `can()` then `next()` evaluates twice.
 Use one `decide()` or `next()` when one evaluation is required. Native PHP
-serialization of graph/guard/decision objects is unsupported and rejected.
+serialization of graph/guard/decision objects and transition rejection exceptions
+is unsupported and rejected. Sensitive guard-bearing constructor arguments and
+context are redacted in the library’s own exception frames; explicit decisions
+and application-owned traces are not a confidentiality boundary.
 
 ## Scope and integration
 
@@ -140,8 +143,10 @@ php examples/basic.php
 php tests/run.php
 ```
 
-CI checks PHP 8.4 and 8.5, PHPStan and PHPUnit line coverage. The contract tests
-also exercise every combination of three guarded alternatives and overlapping
-Fiber calls. No stateful integration is included.
+CI checks PHP 8.4 and 8.5, PHPStan with positive and negative consumer generic
+checks, PHPUnit line and branch/path coverage, and Infection mutation testing.
+Contract tests include generated graphs checked against a linear oracle, every
+combination of three guarded alternatives and overlapping Fiber calls. No
+stateful integration is included.
 
 [MIT license](LICENSE).

@@ -1,0 +1,37 @@
+<?php
+declare(strict_types=1);
+
+namespace Componenta\StateMachine\Tests\StaticAnalysis;
+
+use Componenta\StateMachine\{Decision, Definition, StateMachine, Transition};
+
+enum Status { case Pending; case Paid; case Isolated; }
+enum Command { case Pay; case Cancel; }
+
+/** A consumer can query an arbitrary case, including an isolated state. */
+function nextStatus(Status $state, Command $command): Status
+{
+    $machine = new StateMachine(new Definition(Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+    ]));
+    return $machine->next($state, $command);
+}
+
+/** @return list<Decision<Status, Command>> */
+function decisions(Status $state): array
+{
+    $machine = new StateMachine(new Definition(Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+    ]));
+    return $machine->decisionsFrom($state);
+}
+
+/** @return list<Transition<Status, string|Command>> */
+function mixedTriggers(Status $state): array
+{
+    $definition = new Definition(Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+        new Transition(Status::Pending, 'cancel', Status::Isolated),
+    ]);
+    return $definition->transitionsFrom($state);
+}
