@@ -18,6 +18,11 @@ jobs:
           php-version: ${{ matrix.php }}
           coverage: pcov
           tools: composer:v2
+      - name: Run dependency-free contracts and example
+        run: |
+          test ! -e vendor/autoload.php
+          php tests/run.php
+          php examples/basic.php
       - run: composer validate --strict
       - run: composer install --no-interaction --prefer-dist
       - run: composer analyse
@@ -36,6 +41,8 @@ jobs:
           php tests/check-coverage.php coverage-report.txt line
       - run: composer test:standalone
       - run: php examples/basic.php
+      - name: Smoke-test benchmark
+        run: php benchmarks/run.php 1
   mutation:
     runs-on: ubuntu-latest
     steps:
