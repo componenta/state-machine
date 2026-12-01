@@ -112,13 +112,19 @@ final readonly class Definition
     }
 
     /**
+     * Narrow the configured trigger type when the requested type is a subtype.
+     * @template TRequested of string|UnitEnum
      * @param TState $state
-     * @return list<Transition<TState, TTrigger>>
+     * @param TRequested $trigger
+     * @return (TRequested is TTrigger ? list<Transition<TState, TRequested>> : list<Transition<TState, TTrigger>>)
      */
     public function candidates(UnitEnum $state, string|UnitEnum $trigger): array
     {
         $this->assertState($state);
-        return $this->groups[$state->name][self::triggerKey($trigger)] ?? [];
+        // Every returned edge belongs to the graph and matches the requested trigger.
+        /** @var (TRequested is TTrigger ? list<Transition<TState, TRequested>> : list<Transition<TState, TTrigger>>) $candidates */
+        $candidates = $this->groups[$state->name][self::triggerKey($trigger)] ?? [];
+        return $candidates;
     }
 
     private function assertState(UnitEnum $state): void

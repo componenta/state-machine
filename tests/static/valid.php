@@ -95,3 +95,40 @@ function exactUnavailableStringDecision(): Decision
     ]));
     return $machine->decide(Status::Pending, 'missing');
 }
+
+/** @return list<Transition<Status, Command::Pay>> */
+function exactConfiguredCandidates(): array
+{
+    $definition = new Definition(Status::class, Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+        new Transition(Status::Pending, Command::Cancel, Status::Isolated),
+    ]);
+    return $definition->candidates(Status::Pending, Command::Pay);
+}
+
+/**
+ * @param Definition<Status, Command> $definition
+ * @return list<Transition<Status, Command>>
+ */
+function configuredCandidatesRemainTyped(Definition $definition, string|\UnitEnum $query): array
+{
+    return $definition->candidates(Status::Pending, $query);
+}
+
+/**
+ * @param Definition<Status, Command> $definition
+ * @return list<Transition<Status, Command>>
+ */
+function disjointQueryRemainsSafe(Definition $definition): array
+{
+    return $definition->candidates(Status::Pending, Unconfigured::Pay);
+}
+
+/**
+ * @param Definition<Status, string|Command> $definition
+ * @return list<Transition<Status, Command>>
+ */
+function narrowUnionCandidates(Definition $definition, Command $query): array
+{
+    return $definition->candidates(Status::Pending, $query);
+}
