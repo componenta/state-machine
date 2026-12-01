@@ -133,8 +133,13 @@ only when allowed) and `evaluations`. Each `TransitionEvaluation` contains its
 rejects inconsistent source/trigger pairs, duplicate targets, invalid evaluation
 items and unconditional alternatives; `TransitionEvaluation` rejects a denied
 unconditional edge. These checks do not prove a snapshot came from a particular
-graph. Invalid configuration/input raises `InvalidArgumentException`. Guard failures, including
-invalid return types, propagate instead of being interpreted as denials.
+graph. Semantically invalid values (such as an empty trigger or a foreign state
+case) and invalid graph contents raise `InvalidArgumentException`. Violations of
+native parameter types raise `TypeError`. PHP weak-mode call sites can coerce
+scalar or stringable values to strings before the library receives them; use
+`declare(strict_types=1)` in callers when exact native argument types are required.
+Guard failures, including invalid return types, propagate instead of being
+interpreted as denials.
 
 The graph and decisions do not store the evaluation context directly. Guard
 objects are shared collaborators; keep their predicates free of side effects

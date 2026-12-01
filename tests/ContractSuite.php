@@ -716,6 +716,10 @@ final class ContractSuite
             require_once __DIR__ . '/ResolutionMatrix.php';
             ResolutionMatrix::callableForms();
         };
+        yield 'strict and weak native argument contracts preserve trigger identity and reject invalid input before guards' => static function (): void {
+            require_once __DIR__ . '/NativeArgumentsSuite.php';
+            NativeArgumentsSuite::check();
+        };
         yield 'user guard implementations need no dependency on the machine or graph' => static function (): void {
             $guard = new class implements \Componenta\StateMachine\GuardInterface {
                 #[\Override]
