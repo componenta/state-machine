@@ -88,7 +88,8 @@ trigger types in static analysis.
 
 The explicit enum class argument (e.g. `OrderStatus::class`) lets PHPStan infer
 the entire state enum, including cases with no edges. The initial case must
-belong to that enum. Unconfigured triggers of any supported type remain valid
+belong to that enum. Invalid class names are rejected without invoking an
+autoloader. Unconfigured triggers of any supported type remain valid
 queries; the generic trigger type describes the configured graph.
 
 `Definition::$initial` is the explicit initial enum case, not an internally
@@ -112,10 +113,11 @@ unavailable. The graph does not normalize strings.
 | `Blocked` | Every candidate was denied |
 | `Ambiguous` | More than one candidate was enabled |
 
-A decision exposes readonly `from`, `trigger`, `status`, `transition` (non-null
+A decision returned by the machine exposes readonly `from`, `trigger`, `status`, `transition` (non-null
 only when allowed) and `evaluations`. Each `TransitionEvaluation` contains its
 `transition` and `verdict`; a denied verdict contains its nonempty `reason`.
-`TransitionRejectedException::$decision` preserves this information. Invalid
+`TransitionRejectedException::$decision` preserves this information. The
+`Decision` constructor is internal; obtain decisions from the resolver. Invalid
 configuration/input raises `InvalidArgumentException`. Guard failures, including
 invalid return types, propagate instead of being interpreted as denials.
 
@@ -124,7 +126,10 @@ objects are shared collaborators; keep their predicates free of side effects.
 Guard results are not cached, so calling `can()` then `next()` evaluates twice.
 Use one `decide()` or `next()` when one evaluation is required. Native PHP
 serialization of graph/guard/decision objects and transition rejection exceptions
-is unsupported and rejected. Sensitive guard-bearing constructor arguments and
+is unsupported. The standard object format is rejected by serialization hooks;
+PHP may emit a warning and create an uninitialized object for a crafted legacy
+`C:` format. Never deserialize untrusted data or use such objects. Sensitive
+guard-bearing constructor arguments and
 context are redacted in the library’s own exception frames; explicit decisions
 and application-owned traces are not a confidentiality boundary.
 
@@ -149,7 +154,10 @@ php tests/run.php
 ```
 
 CI checks PHP 8.4 and 8.5, PHPStan with positive and negative consumer generic
-checks, PHPUnit line and branch/path coverage, and Infection mutation testing.
+checks (including inferred machines and empty graphs), PHPUnit line and
+branch/path coverage, and Infection mutation testing. The mutation job verifies
+a known killed and a known equivalent surviving mutant before enforcing minimum
+full and covered MSI of 90%; no source files are excluded.
 Contract tests include generated graphs checked against a linear oracle, every
 combination of three guarded alternatives and overlapping Fiber calls. No
 stateful integration is included.

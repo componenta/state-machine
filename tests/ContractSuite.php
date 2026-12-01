@@ -449,6 +449,72 @@ final class ContractSuite
                 }
             }
         };
+        yield 'invalid state enum names do not invoke application autoloaders' => static function (): void {
+            $unknown = __NAMESPACE__ . '\\UnloadedStateEnum';
+            $loads = [];
+            $loader = static function (string $class) use (&$loads, $unknown): void {
+                if ($class === $unknown) {
+                    $loads[] = $class;
+                }
+            };
+            spl_autoload_register($loader, prepend: true);
+            try {
+                self::throws(InvalidArgumentException::class, fn () => new Definition($unknown, Status::Pending, []));
+                self::same([], $loads);
+                self::same(Status::cases(), (new Definition(Status::class, Status::Pending, []))->states());
+            } finally {
+                spl_autoload_unregister($loader);
+            }
+        };
+        yield 'global enum class names cannot collide with string triggers' => static function (): void {
+            require_once __DIR__ . '/fixtures/global-trigger.php';
+            $string = new Transition(Status::Pending, 'Pay', Status::Paid);
+            $enum = new Transition(Status::Pending, \s::Pay, Status::Cancelled);
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$string, $enum]));
+            self::same(['Pay', \s::Pay], $machine->definition->triggersFrom(Status::Pending));
+            self::same(Status::Paid, $machine->next(Status::Pending, 'Pay'));
+            self::same(Status::Cancelled, $machine->next(Status::Pending, \s::Pay));
+            self::same(DecisionStatus::Unavailable, $machine->decide(Status::Pending, 's:Pay')->status);
+        };
+        yield 'batch evaluation stops at the original guard failure and leaves the resolver reusable' => static function (): void {
+            $calls = [];
+            $cause = new RuntimeException('Guard unavailable');
+            $edges = [];
+            foreach (['first', 'second', 'third'] as $name) {
+                $edges[] = new Transition(Status::Pending, $name, Status::Paid, new CallbackGuard(
+                    static function (mixed $context) use ($name, &$calls, $cause): GuardDecision {
+                        $calls[] = $name;
+                        if ($name === 'second' && $context === 'fail') {
+                            throw $cause;
+                        }
+                        return GuardDecision::allow();
+                    },
+                ));
+            }
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, $edges));
+            self::same($cause, self::throws(RuntimeException::class, fn () => $machine->decisionsFrom(Status::Pending, 'fail')));
+            self::same(['first', 'second'], $calls);
+            $calls = [];
+            $decisions = $machine->decisionsFrom(Status::Pending, 'ok');
+            self::same(['first', 'second', 'third'], $calls);
+            self::same(['first', 'second', 'third'], array_map(static fn ($decision) => $decision->trigger, $decisions));
+            self::same([$edges[0], $edges[1], $edges[2]], array_map(static fn ($decision) => $decision->transition, $decisions));
+        };
+        yield 'a failing transition iterable propagates its original error and is not traversed again' => static function (): void {
+            $reads = 0;
+            $cause = new RuntimeException('Configuration source unavailable');
+            $edge = new Transition(Status::Pending, 'pay', Status::Paid);
+            $source = (static function () use (&$reads, $edge, $cause): iterable {
+                ++$reads;
+                yield $edge;
+                ++$reads;
+                throw $cause;
+            })();
+            self::same($cause, self::throws(RuntimeException::class, fn () => new Definition(Status::class, Status::Pending, $source)));
+            self::same(2, $reads);
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$edge]));
+            self::same(Status::Paid, $machine->next(Status::Pending, 'pay'));
+        };
         // A separate truth table, not a reconstruction of resolver internals.
         $expected = [
             0 => [DecisionStatus::Blocked, null],

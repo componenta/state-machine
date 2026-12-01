@@ -5,6 +5,8 @@
     "mutators": {"@default": true},
     "timeoutsAsEscaped": true,
     "maxTimeouts": 0,
+    "minMsi": 90,
+    "minCoveredMsi": 90,
     "logs": {
         "text": "infection.log",
         "summaryJson": "infection-summary.json"

@@ -37,3 +37,11 @@ function mixedTriggers(Status $state): array
     ]);
     return $definition->transitionsFrom($state);
 }
+
+/** An empty graph still knows the complete state enum. */
+function emptyGraph(Status $state): Status
+{
+    $machine = new StateMachine(new Definition(Status::class, Status::Pending, []));
+    $machine->can($state, 'unconfigured');
+    return $machine->next($state, Command::Cancel);
+}

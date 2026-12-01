@@ -6,6 +6,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         php: ['8.4', '8.5']
     steps:
@@ -40,6 +41,13 @@ jobs:
           tools: composer:v2, infection:0.35.14
       - run: composer install --no-interaction --prefer-dist
       - run: infection --version
+      - name: Verify mutation runner with positive and negative controls
+        run: |
+          # Enabling autoload must fail; an injective alternative string encoding must survive.
+          infection --no-interaction --min-msi=0 --min-covered-msi=0 --id=5af246cbeed313fba3132858be63372a --id=48b0d4d3a38a44f27683dd4d4451eaf6 --log-verbosity=all --logger-text=infection-control.log --logger-summary-json=infection-control.json
+          cat infection-control.log
+          cat infection-control.json
+          php -r '$s = json_decode(file_get_contents("infection-control.json"), true, 512, JSON_THROW_ON_ERROR)["stats"]; if ($s["totalMutantsCount"] !== 2 || $s["killedCount"] !== 1 || $s["escapedCount"] !== 1 || $s["errorCount"] !== 0 || $s["timeOutCount"] !== 0) { fwrite(STDERR, "Mutation runner control failed\n"); exit(1); }'
       - run: infection --no-interaction
       - name: Report mutations
         if: always()
