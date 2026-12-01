@@ -87,8 +87,11 @@ trigger types in static analysis.
 | `Definition::candidates(state, trigger)` | Structural edges matching the pair, without running guards |
 
 The explicit enum class argument (e.g. `OrderStatus::class`) lets PHPStan infer
-the entire state enum, including cases with no edges. The initial case must
-belong to that enum. Invalid class names are rejected without invoking an
+the entire state enum, including cases with no edges. Only this class-string
+anchors the state type; a generally typed configuration cannot widen it.
+The constructor validates the initial case and every edge at runtime, even
+when their static types are broad. PHPStan does not prove that the configured
+cases belong to the declared enum before the constructor runs. Invalid class names are rejected without invoking an
 autoloader. Unconfigured triggers of any supported type remain valid
 queries; the generic trigger type describes the configured graph. This type is
 covariant: a graph or resolver configured for a subset of triggers can be
@@ -124,8 +127,9 @@ only when allowed) and `evaluations`. Each `TransitionEvaluation` contains its
 configuration/input raises `InvalidArgumentException`. Guard failures, including
 invalid return types, propagate instead of being interpreted as denials.
 
-The graph and decisions do not retain the current entity or context. Guard
-objects are shared collaborators; keep their predicates free of side effects.
+The graph and decisions do not store the evaluation context directly. Guard
+objects are shared collaborators; keep their predicates free of side effects
+and avoid capturing or retaining per-call subjects in guard dependencies.
 Guard results are not cached, so calling `can()` then `next()` evaluates twice.
 Use one `decide()` or `next()` when one evaluation is required. Native PHP
 serialization of graph/guard/decision objects and transition rejection exceptions
@@ -134,7 +138,9 @@ PHP may emit a warning and create an uninitialized object for a crafted legacy
 `C:` format. Never deserialize untrusted data or use such objects. Sensitive
 guard-bearing constructor arguments and
 context are redacted in the library’s own exception frames; explicit decisions
-and application-owned traces are not a confidentiality boundary.
+and application-owned traces are not a confidentiality boundary. PHP's
+SensitiveParameterValue wrapper can still retain the original value in an
+exception trace; redaction does not erase it or shorten its lifetime.
 
 ## Scope and integration
 

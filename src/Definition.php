@@ -27,6 +27,8 @@ final readonly class Definition
     public UnitEnum $initial;
 
     /**
+     * The declared enum anchors TState; initial and edges are validated inputs.
+     *
      * @param enum-string<TState> $stateEnum
      * @param iterable<Transition<UnitEnum, TTrigger>> $transitions
      */

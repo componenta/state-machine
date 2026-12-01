@@ -279,6 +279,30 @@ final class ContractSuite
             self::same(Status::Paid, $fiber->getReturn());
             self::same(Status::Pending, $machine->definition->initial);
         };
+        yield 'retained decisions do not keep transient contexts alive' => static function (): void {
+            $guard = new CallbackGuard(static fn (mixed $context): GuardDecision =>
+                $context->approved ? GuardDecision::allow() : GuardDecision::deny('not-approved')
+            );
+            $edge = new Transition(Status::Pending, 'pay', Status::Paid, $guard);
+            $machine = new StateMachine(new Definition(Status::class, Status::Pending, [$edge]));
+            foreach ([true, false] as $approved) {
+                $context = (object) ['approved' => $approved];
+                $reference = \WeakReference::create($context);
+                $decision = $machine->decide(Status::Pending, 'pay', $context);
+                $batch = $machine->decisionsFrom(Status::Pending, $context);
+                self::same($approved, $machine->can(Status::Pending, 'pay', $context));
+                if ($approved) {
+                    self::same(Status::Paid, $machine->next(Status::Pending, 'pay', $context));
+                }
+                unset($context);
+                self::same(null, $reference->get());
+                $expected = $approved ? DecisionStatus::Allowed : DecisionStatus::Blocked;
+                self::same($expected, $decision->status);
+                self::same($expected, $batch[0]->status);
+                self::same($approved ? $edge : null, $decision->transition);
+                self::same([$edge], $machine->definition->transitions());
+            }
+        };
         yield 'denial reasons preserve bytes and empty reasons are invalid' => static function (): void {
             self::same(true, GuardDecision::allow()->isAllowed());
             self::same(null, GuardDecision::allow()->reason);
