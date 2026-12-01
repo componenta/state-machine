@@ -87,7 +87,7 @@ function exactRequestedEnumDecision(): Decision
     return $machine->decide(Status::Pending, Command::Pay);
 }
 
-/** @return Decision<Status, 'missing'> */
+/** @return Decision<Status, string> */
 function exactUnavailableStringDecision(): Decision
 {
     $machine = new StateMachine(new Definition(Status::class, Status::Pending, [
