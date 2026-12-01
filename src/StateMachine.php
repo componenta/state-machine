@@ -10,7 +10,7 @@ use UnitEnum;
  * Reusable, stateless resolver. The application owns the current state.
  *
  * @template TState of UnitEnum
- * @template TTrigger of string|UnitEnum
+ * @template-covariant TTrigger of string|UnitEnum
  */
 final readonly class StateMachine
 {

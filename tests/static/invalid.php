@@ -13,7 +13,7 @@ enum ForeignTrigger { case Pay; }
 /** @param StateMachine<ExpectedState, ExpectedTrigger> $machine */
 function invalidArguments(StateMachine $machine): void
 {
-    $machine->next(ForeignState::Pending, ExpectedTrigger::Pay);
+    $machine->next(ForeignState::Pending, ExpectedTrigger::Pay); // expect-argument-type
     // A foreign trigger is a valid unconfigured trigger at runtime.
     $machine->next(ExpectedState::Pending, ForeignTrigger::Pay);
 }
@@ -23,5 +23,26 @@ function invalidInferredArgument(): void
     $machine = new StateMachine(new Definition(ExpectedState::class, ExpectedState::Pending, [
         new Transition(ExpectedState::Pending, ExpectedTrigger::Pay, ExpectedState::Paid),
     ]));
-    $machine->next(ForeignState::Pending, ExpectedTrigger::Pay);
+    $machine->next(ForeignState::Pending, ExpectedTrigger::Pay); // expect-argument-type
+}
+
+/** @param Definition<ExpectedState|ForeignState, ExpectedTrigger> $definition */
+function widerStateDefinition(Definition $definition): void
+{
+    $definition->candidates(ForeignState::Pending, ExpectedTrigger::Pay);
+}
+
+/** @param StateMachine<ExpectedState|ForeignState, ExpectedTrigger> $machine */
+function widerStateMachine(StateMachine $machine): void
+{
+    $machine->can(ForeignState::Pending, ExpectedTrigger::Pay);
+}
+
+function cannotWidenStateDomain(): void
+{
+    $definition = new Definition(ExpectedState::class, ExpectedState::Pending, [
+        new Transition(ExpectedState::Pending, ExpectedTrigger::Pay, ExpectedState::Paid),
+    ]);
+    widerStateDefinition($definition); // expect-argument-type
+    widerStateMachine(new StateMachine($definition)); // expect-argument-type
 }

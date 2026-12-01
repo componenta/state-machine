@@ -45,3 +45,24 @@ function emptyGraph(Status $state): Status
     $machine->can($state, 'unconfigured');
     return $machine->next($state, Command::Cancel);
 }
+
+/** @param Definition<Status, Command> $definition */
+function readCommandGraph(Definition $definition): void
+{
+    $definition->candidates(Status::Pending, Command::Cancel);
+}
+
+/** @param StateMachine<Status, Command> $machine */
+function readCommandMachine(StateMachine $machine): void
+{
+    $machine->can(Status::Pending, Command::Cancel);
+}
+
+function narrowTriggerGraphIsReusable(): void
+{
+    $definition = new Definition(Status::class, Status::Pending, [
+        new Transition(Status::Pending, Command::Pay, Status::Paid),
+    ]);
+    readCommandGraph($definition);
+    readCommandMachine(new StateMachine($definition));
+}

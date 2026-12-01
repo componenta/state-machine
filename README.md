@@ -90,7 +90,10 @@ The explicit enum class argument (e.g. `OrderStatus::class`) lets PHPStan infer
 the entire state enum, including cases with no edges. The initial case must
 belong to that enum. Invalid class names are rejected without invoking an
 autoloader. Unconfigured triggers of any supported type remain valid
-queries; the generic trigger type describes the configured graph.
+queries; the generic trigger type describes the configured graph. This type is
+covariant: a graph or resolver configured for a subset of triggers can be
+passed to a consumer of a wider trigger type. The state type stays invariant
+because the graph and resolver accept states as input.
 
 `Definition::$initial` is the explicit initial enum case, not an internally
 stored current state. `Transition` has readonly `from`, `trigger`, `to`, `guard`
@@ -156,8 +159,9 @@ php tests/run.php
 CI checks PHP 8.4 and 8.5, PHPStan with positive and negative consumer generic
 checks (including inferred machines and empty graphs), PHPUnit line and
 branch/path coverage, and Infection mutation testing. The mutation job verifies
-a known killed and a known equivalent surviving mutant before enforcing minimum
-full and covered MSI of 90%; no source files are excluded.
+a known assertion failure and a known equivalent surviving mutation in the
+full JSON report, independently of mutation IDs and line numbers. Minimum full
+and covered MSI is 90%; no source files are excluded.
 Contract tests include generated graphs checked against a linear oracle, every
 combination of three guarded alternatives and overlapping Fiber calls. No
 stateful integration is included.
