@@ -66,3 +66,13 @@ function narrowTriggerGraphIsReusable(): void
     readCommandGraph($definition);
     readCommandMachine(new StateMachine($definition));
 }
+
+/**
+ * @param iterable<Transition<\UnitEnum, Command>> $edges
+ * @return Definition<Status, Command>
+ */
+function buildFromGeneralConfiguration(\UnitEnum $initial, iterable $edges): Definition
+{
+    // The constructor validates the configuration against Status::class.
+    return new Definition(Status::class, $initial, $edges);
+}

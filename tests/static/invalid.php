@@ -46,3 +46,12 @@ function cannotWidenStateDomain(): void
     widerStateDefinition($definition); // expect-argument-type
     widerStateMachine(new StateMachine($definition)); // expect-argument-type
 }
+
+function runtimeValidatedConfigurationDoesNotWidenStateDomain(): void
+{
+    // PHPStan checks the resulting domain, not the validity of runtime configuration.
+    $machine = new StateMachine(new Definition(ExpectedState::class, ForeignState::Pending, [
+        new Transition(ForeignState::Pending, ExpectedTrigger::Pay, ForeignState::Pending),
+    ]));
+    $machine->next(ForeignState::Pending, ExpectedTrigger::Pay); // expect-argument-type
+}
