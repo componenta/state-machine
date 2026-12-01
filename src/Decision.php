@@ -28,7 +28,7 @@ final readonly class Decision
      * @param TTrigger $trigger
      * @param list<TransitionEvaluation<TState, TTrigger>> $evaluations
      */
-    public function __construct(public UnitEnum $from, public string|UnitEnum $trigger, array $evaluations)
+    public function __construct(public UnitEnum $from, public string|UnitEnum $trigger, #[\SensitiveParameter] array $evaluations)
     {
         $copy = [];
         $enabled = [];

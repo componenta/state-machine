@@ -354,6 +354,37 @@ final class ContractSuite
                 ini_set('zend.exception_ignore_args', (string) $previous);
             }
         };
+        yield 'guard-bearing public constructor failures redact their arguments' => static function (): void {
+            $previous = ini_get('zend.exception_ignore_args');
+            ini_set('zend.exception_ignore_args', '0');
+            try {
+                $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::deny('private-reason'));
+                $edge = new Transition(Status::Pending, 'go', Status::Paid, $guard);
+                $definition = new Definition(Status::class, Status::Pending, [$edge]);
+                $machine = new StateMachine($definition);
+                $decision = $machine->decide(Status::Pending, 'go');
+                $evaluation = $decision->evaluations[0];
+                $cases = [
+                    [\TypeError::class, fn () => new \Componenta\StateMachine\TransitionEvaluation($edge, null), \Componenta\StateMachine\TransitionEvaluation::class, [0]],
+                    [\Error::class, fn () => $evaluation->__construct($edge, $evaluation->verdict), \Componenta\StateMachine\TransitionEvaluation::class, [0, 1]],
+                    [\Error::class, fn () => $machine->__construct($definition), StateMachine::class, [0]],
+                    [\Error::class, fn () => $decision->__construct(Status::Pending, 'go', [$evaluation]), \Componenta\StateMachine\Decision::class, [2]],
+                ];
+                foreach ($cases as [$type, $call, $class, $indices]) {
+                    $failure = self::throws($type, $call);
+                    $frames = array_values(array_filter($failure->getTrace(), static fn (array $frame): bool => ($frame['class'] ?? null) === $class && $frame['function'] === '__construct'));
+                    self::same(1, count($frames));
+                    foreach ($indices as $index) {
+                        self::same(\SensitiveParameterValue::class, get_debug_type($frames[0]['args'][$index] ?? null));
+                    }
+                }
+                self::same($definition, $machine->definition);
+                self::same($edge, $evaluation->transition);
+                self::same('private-reason', $evaluation->verdict->reason);
+            } finally {
+                ini_set('zend.exception_ignore_args', (string) $previous);
+            }
+        };
         yield 'rejected transition exceptions cannot be restored without their diagnostic invariant' => static function (): void {
             $machine = new StateMachine(new Definition(Status::class, Status::Pending, []));
             $failure = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Pending, 'missing'));

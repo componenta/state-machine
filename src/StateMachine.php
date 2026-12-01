@@ -17,7 +17,7 @@ final readonly class StateMachine
     use NonSerializable;
 
     /** @param Definition<TState, TTrigger> $definition */
-    public function __construct(public Definition $definition) {}
+    public function __construct(#[\SensitiveParameter] public Definition $definition) {}
 
     /**
      * @template TRequested of string|UnitEnum

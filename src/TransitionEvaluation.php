@@ -15,5 +15,8 @@ final readonly class TransitionEvaluation
     use NonSerializable;
 
     /** @param Transition<TState, TTrigger> $transition */
-    public function __construct(public Transition $transition, public GuardDecision $verdict) {}
+    public function __construct(
+        #[\SensitiveParameter] public Transition $transition,
+        #[\SensitiveParameter] public GuardDecision $verdict,
+    ) {}
 }
