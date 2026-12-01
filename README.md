@@ -99,7 +99,10 @@ passed to a consumer of a wider trigger type. The state type stays invariant
 because the graph and resolver accept states as input. Each individual
 `decide()` result carries the type of the requested trigger, not a union of all
 configured triggers; all its evaluated transitions have that same identity.
-PHPStan may generalize string literals to `string` during inference.
+`candidates()` narrows its result to the requested trigger type when that type
+is a subtype of the configured trigger type; otherwise it retains the configured
+type (including for valid unconfigured queries). PHPStan may generalize string
+literals to `string` during inference.
 
 `Definition::$initial` is the explicit initial enum case, not an internally
 stored current state. `Transition` has readonly `from`, `trigger`, `to`, `guard`
@@ -126,15 +129,21 @@ A decision returned by the machine exposes readonly `from`, `trigger`, `status`,
 only when allowed) and `evaluations`. Each `TransitionEvaluation` contains its
 `transition` and `verdict`; a denied verdict contains its nonempty `reason`.
 `TransitionRejectedException::$decision` preserves this information. The
-`Decision` constructor is internal; obtain decisions from the resolver. Invalid
-configuration/input raises `InvalidArgumentException`. Guard failures, including
+`Decision` constructor is internal; obtain decisions from the resolver. It
+rejects inconsistent source/trigger pairs, duplicate targets, invalid evaluation
+items and unconditional alternatives; `TransitionEvaluation` rejects a denied
+unconditional edge. These checks do not prove a snapshot came from a particular
+graph. Invalid configuration/input raises `InvalidArgumentException`. Guard failures, including
 invalid return types, propagate instead of being interpreted as denials.
 
 The graph and decisions do not store the evaluation context directly. Guard
 objects are shared collaborators; keep their predicates free of side effects
 and avoid capturing or retaining per-call subjects in guard dependencies.
 Guard results are not cached, so calling `can()` then `next()` evaluates twice.
-Use one `decide()` or `next()` when one evaluation is required. Native PHP
+Use one `decide()` or `next()` when one evaluation is required. `can()` does
+not allocate a diagnostic decision, and `next()` avoids diagnostic allocations
+when a single candidate is allowed. All relevant guards still run in order,
+unless a guard throws; `next()` retains full diagnostics on rejection. Native PHP
 serialization of graph/guard/decision objects and transition rejection exceptions
 is unsupported. The standard object format is rejected by serialization hooks;
 PHP may emit a warning and create an uninitialized object for a crafted legacy
@@ -163,16 +172,22 @@ composer analyse
 php examples/basic.php
 # Dependency-free contract test runner:
 php tests/run.php
+# Dependency-free microbenchmark:
+php benchmarks/run.php
 ```
 
 CI checks PHP 8.4 and 8.5, PHPStan with positive and negative consumer generic
 checks (including inferred machines and empty graphs), PHPUnit line and
 branch/path coverage, and Infection mutation testing. The mutation job verifies
 a known assertion failure and a known equivalent surviving mutation in the
-full JSON report, independently of mutation IDs and line numbers. Minimum full
-and covered MSI is 90%; no source files are excluded.
-Contract tests include generated graphs checked against a linear oracle, every
-combination of three guarded alternatives and overlapping Fiber calls. No
-stateful integration is included.
+full JSON report, independently of mutation IDs and line numbers. CI enforces
+100% line coverage, at least 95% branch coverage, 90% path coverage, and 95%
+full and covered MSI; no source files are excluded. The independent linear
+oracle covers heterogeneous graphs with string/enum and binary triggers,
+up to eight alternatives per group, all resolution methods, and diagnostic
+identity. Contract tests also cover every combination of three guarded
+alternatives and overlapping Fiber calls. Benchmarks report median timings and
+memory use, without environment-dependent timing thresholds. No stateful
+integration is included.
 
 [MIT license](LICENSE).
