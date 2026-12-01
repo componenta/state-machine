@@ -112,13 +112,18 @@ final readonly class Definition
     }
 
     /**
+     * @template TRequested of string|UnitEnum
      * @param TState $state
-     * @return list<Transition<TState, TTrigger>>
+     * @param TRequested $trigger
+     * @return list<Transition<TState, TTrigger&TRequested>>
      */
     public function candidates(UnitEnum $state, string|UnitEnum $trigger): array
     {
         $this->assertState($state);
-        return $this->groups[$state->name][self::triggerKey($trigger)] ?? [];
+        // Lookup guarantees both configured membership and exact trigger identity.
+        /** @var list<Transition<TState, TTrigger&TRequested>> $candidates */
+        $candidates = $this->groups[$state->name][self::triggerKey($trigger)] ?? [];
+        return $candidates;
     }
 
     private function assertState(UnitEnum $state): void

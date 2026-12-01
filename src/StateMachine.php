@@ -29,8 +29,6 @@ final readonly class StateMachine
     {
         $evaluations = [];
         foreach ($this->definition->candidates($state, $trigger) as $edge) {
-            // Every candidate has exactly the requested trigger identity.
-            /** @var Transition<TState, TRequested> $edge */
             $verdict = $edge->guard === null ? GuardDecision::allow() : $edge->guard->evaluate($context);
             $evaluations[] = new TransitionEvaluation($edge, $verdict);
         }
