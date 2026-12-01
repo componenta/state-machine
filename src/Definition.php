@@ -27,7 +27,7 @@ final readonly class Definition
      * @param TState $initial
      * @param iterable<Transition<TState, TTrigger>> $transitions
      */
-    public function __construct(public UnitEnum $initial, iterable $transitions)
+    public function __construct(public UnitEnum $initial, #[\SensitiveParameter] iterable $transitions)
     {
         $edges = $outgoing = $groups = [];
         foreach ($transitions as $edge) {
@@ -38,21 +38,31 @@ final readonly class Definition
             $this->assertState($edge->to);
             $source = $edge->from->name;
             $trigger = self::triggerKey($edge->trigger);
-            foreach ($groups[$source][$trigger] ?? [] as $existing) {
-                if ($existing->to === $edge->to) {
+            $target = $edge->to->name;
+            if (isset($groups[$source][$trigger])) {
+                if (isset($groups[$source][$trigger][$target])) {
                     throw new \InvalidArgumentException('Duplicate transition edge.');
                 }
-                if ($existing->guard === null || $edge->guard === null) {
+                $first = $groups[$source][$trigger][array_key_first($groups[$source][$trigger])];
+                if ($first->guard === null || $edge->guard === null) {
                     throw new \InvalidArgumentException('An unconditional edge cannot have alternatives.');
                 }
             }
             $edges[] = $edge;
             $outgoing[$source][] = $edge;
-            $groups[$source][$trigger][] = $edge;
+            // Names are unique within the validated state enum. Use the existing
+            // group as the duplicate index instead of scanning previous edges.
+            $groups[$source][$trigger][$target] = $edge;
+        }
+        $compiled = [];
+        foreach ($groups as $source => $byTrigger) {
+            foreach ($byTrigger as $trigger => $byTarget) {
+                $compiled[$source][$trigger] = array_values($byTarget);
+            }
         }
         $this->edges = $edges;
         $this->outgoing = $outgoing;
-        $this->groups = $groups;
+        $this->groups = $compiled;
     }
 
     /** @return list<TState> */

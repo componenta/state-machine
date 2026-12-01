@@ -25,7 +25,7 @@ final readonly class Transition
         public UnitEnum $from,
         public string|UnitEnum $trigger,
         public UnitEnum $to,
-        public ?GuardInterface $guard = null,
+        #[\SensitiveParameter] public ?GuardInterface $guard = null,
     ) {
         if ($from::class !== $to::class) {
             throw new \InvalidArgumentException('Source and destination must belong to the same enum.');

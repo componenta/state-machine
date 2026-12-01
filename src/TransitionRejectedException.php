@@ -3,12 +3,15 @@ declare(strict_types=1);
 
 namespace Componenta\StateMachine;
 
+use Componenta\StateMachine\Internal\NonSerializable;
 use UnitEnum;
 
 final class TransitionRejectedException extends \DomainException
 {
+    use NonSerializable;
+
     /** @param Decision<UnitEnum, string|UnitEnum> $decision */
-    public function __construct(public readonly Decision $decision)
+    public function __construct(#[\SensitiveParameter] public readonly Decision $decision)
     {
         parent::__construct(match ($decision->status) {
             DecisionStatus::Unavailable => 'No transition is configured for this state and trigger.',

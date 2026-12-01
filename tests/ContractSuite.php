@@ -287,6 +287,56 @@ final class ContractSuite
                 self::throws(\LogicException::class, fn () => unserialize(sprintf('O:%d:"%s":0:{}', strlen($class), $class)));
             }
         };
+        yield 'duplicate edges and unconditional conflicts are scoped to exactly one state and trigger' => static function (): void {
+            $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::deny('blocked'));
+            $a = new Transition(Status::Pending, 'choose', Status::Paid, $guard);
+            $b = new Transition(Status::Paid, 'choose', Status::Paid);
+            $c = new Transition(Status::Pending, Action::Pay, Status::Paid);
+            $d = new Transition(Status::Pending, 'choose', Status::Cancelled, $guard);
+            $e = new Transition(Status::Pending, 'choose', Status::Isolated, $guard);
+            $definition = new Definition(Status::Pending, [$a, $b, $c, $d, $e]);
+            self::same([$a, $d, $e], $definition->candidates(Status::Pending, 'choose'));
+            self::same([$b], $definition->candidates(Status::Paid, 'choose'));
+            self::same([$c], $definition->candidates(Status::Pending, Action::Pay));
+            self::same(['choose', Action::Pay], $definition->triggersFrom(Status::Pending));
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$a, $b, $c, $d, $e, $a]));
+            $unconditional = new Transition(Status::Pending, 'choose', Status::Pending);
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$a, $b, $c, $d, $e, $unconditional]));
+        };
+        yield 'configuration and rejection failures redact guard-bearing arguments in library trace frames' => static function (): void {
+            $previous = ini_get('zend.exception_ignore_args');
+            ini_set('zend.exception_ignore_args', '0');
+            try {
+                $secret = 'private-guard-configuration';
+                $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::deny($secret));
+                $edge = new Transition(Status::Pending, 'go', Status::Paid, $guard);
+                $definition = new Definition(Status::Pending, [$edge]);
+                $decision = (new StateMachine($definition))->decide(Status::Pending, 'go');
+                $allowed = (new StateMachine(new Definition(Status::Pending, [new Transition(Status::Pending, 'go', Status::Paid)])))->decide(Status::Pending, 'go');
+                $cases = [
+                    [fn () => new Transition(Status::Pending, 'go', OtherStatus::Paid, $guard), Transition::class, 3],
+                    [fn () => new Definition(Status::Pending, [$edge, $edge]), Definition::class, 1],
+                    [fn () => new TransitionRejectedException($allowed), TransitionRejectedException::class, 0],
+                ];
+                foreach ($cases as [$call, $class, $index]) {
+                    $failure = self::throws(InvalidArgumentException::class, $call);
+                    $frames = array_values(array_filter($failure->getTrace(), static fn (array $frame): bool => ($frame['class'] ?? null) === $class && $frame['function'] === '__construct'));
+                    self::same(1, count($frames));
+                    self::same(\SensitiveParameterValue::class, get_debug_type($frames[0]['args'][$index] ?? null));
+                }
+                // The explicit diagnostic API still exposes the verdict, by design.
+                self::same($secret, $decision->evaluations[0]->verdict->reason);
+            } finally {
+                ini_set('zend.exception_ignore_args', (string) $previous);
+            }
+        };
+        yield 'rejected transition exceptions cannot be restored without their diagnostic invariant' => static function (): void {
+            $machine = new StateMachine(new Definition(Status::Pending, []));
+            $failure = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Pending, 'missing'));
+            self::throws(\LogicException::class, fn () => serialize($failure));
+            $class = TransitionRejectedException::class;
+            self::throws(\LogicException::class, fn () => unserialize(sprintf('O:%d:"%s":0:{}', strlen($class), $class)));
+        };
         // A separate truth table, not a reconstruction of resolver internals.
         $expected = [
             0 => [DecisionStatus::Blocked, null],
