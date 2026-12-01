@@ -1,0 +1,70 @@
+<?php
+declare(strict_types=1);
+
+namespace Componenta\StateMachine;
+
+use Componenta\StateMachine\Internal\NonSerializable;
+use UnitEnum;
+
+/**
+ * Reusable, stateless resolver. The application owns the current state.
+ *
+ * @template TState of UnitEnum
+ * @template TTrigger of string|UnitEnum
+ */
+final readonly class StateMachine
+{
+    use NonSerializable;
+
+    /** @param Definition<TState, TTrigger> $definition */
+    public function __construct(public Definition $definition) {}
+
+    /**
+     * @param TState $state
+     * @param TTrigger $trigger
+     * @return Decision<TState, TTrigger>
+     */
+    public function decide(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): Decision
+    {
+        $evaluations = [];
+        foreach ($this->definition->candidates($state, $trigger) as $edge) {
+            $verdict = $edge->guard === null ? GuardDecision::allow() : $edge->guard->evaluate($context);
+            $evaluations[] = new TransitionEvaluation($edge, $verdict);
+        }
+        return new Decision($state, $trigger, $evaluations);
+    }
+
+    /**
+     * @param TState $state
+     * @param TTrigger $trigger
+     */
+    public function can(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): bool
+    {
+        return $this->decide($state, $trigger, $context)->status === DecisionStatus::Allowed;
+    }
+
+    /**
+     * @param TState $state
+     * @param TTrigger $trigger
+     * @return TState
+     * @throws TransitionRejectedException When no unique transition is enabled.
+     */
+    public function next(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): UnitEnum
+    {
+        $decision = $this->decide($state, $trigger, $context);
+        return $decision->transition?->to ?? throw new TransitionRejectedException($decision);
+    }
+
+    /**
+     * @param TState $state
+     * @return list<Decision<TState, TTrigger>>
+     */
+    public function decisionsFrom(UnitEnum $state, #[\SensitiveParameter] mixed $context = null): array
+    {
+        $decisions = [];
+        foreach ($this->definition->triggersFrom($state) as $trigger) {
+            $decisions[] = $this->decide($state, $trigger, $context);
+        }
+        return $decisions;
+    }
+}

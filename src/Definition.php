@@ -1,0 +1,119 @@
+<?php
+declare(strict_types=1);
+
+namespace Componenta\StateMachine;
+
+use Componenta\StateMachine\Internal\NonSerializable;
+use UnitEnum;
+
+/**
+ * A compiled graph, independent of subject and context.
+ *
+ * @template TState of UnitEnum
+ * @template TTrigger of string|UnitEnum
+ */
+final readonly class Definition
+{
+    use NonSerializable;
+
+    /** @var list<Transition<TState, TTrigger>> */
+    private array $edges;
+    /** @var array<string, list<Transition<TState, TTrigger>>> */
+    private array $outgoing;
+    /** @var array<string, array<string, non-empty-list<Transition<TState, TTrigger>>>> */
+    private array $groups;
+
+    /**
+     * @param TState $initial
+     * @param iterable<Transition<TState, TTrigger>> $transitions
+     */
+    public function __construct(public UnitEnum $initial, iterable $transitions)
+    {
+        $edges = $outgoing = $groups = [];
+        foreach ($transitions as $edge) {
+            if (!$edge instanceof Transition) {
+                throw new \InvalidArgumentException('Every edge must be a Transition.');
+            }
+            $this->assertState($edge->from);
+            $this->assertState($edge->to);
+            $source = $edge->from->name;
+            $trigger = self::triggerKey($edge->trigger);
+            foreach ($groups[$source][$trigger] ?? [] as $existing) {
+                if ($existing->to === $edge->to) {
+                    throw new \InvalidArgumentException('Duplicate transition edge.');
+                }
+                if ($existing->guard === null || $edge->guard === null) {
+                    throw new \InvalidArgumentException('An unconditional edge cannot have alternatives.');
+                }
+            }
+            $edges[] = $edge;
+            $outgoing[$source][] = $edge;
+            $groups[$source][$trigger][] = $edge;
+        }
+        $this->edges = $edges;
+        $this->outgoing = $outgoing;
+        $this->groups = $groups;
+    }
+
+    /** @return list<TState> */
+    public function states(): array
+    {
+        return $this->initial::cases();
+    }
+
+    /** @return list<Transition<TState, TTrigger>> */
+    public function transitions(): array
+    {
+        return $this->edges;
+    }
+
+    /**
+     * @param TState $state
+     * @return list<Transition<TState, TTrigger>>
+     */
+    public function transitionsFrom(UnitEnum $state): array
+    {
+        $this->assertState($state);
+        return $this->outgoing[$state->name] ?? [];
+    }
+
+    /**
+     * @param TState $state
+     * @return list<TTrigger>
+     */
+    public function triggersFrom(UnitEnum $state): array
+    {
+        $this->assertState($state);
+        $triggers = [];
+        foreach ($this->groups[$state->name] ?? [] as $group) {
+            $triggers[] = $group[0]->trigger;
+        }
+        return $triggers;
+    }
+
+    /**
+     * @param TState $state
+     * @param TTrigger $trigger
+     * @return list<Transition<TState, TTrigger>>
+     */
+    public function candidates(UnitEnum $state, string|UnitEnum $trigger): array
+    {
+        $this->assertState($state);
+        return $this->groups[$state->name][self::triggerKey($trigger)] ?? [];
+    }
+
+    private function assertState(UnitEnum $state): void
+    {
+        if ($state::class !== $this->initial::class) {
+            throw new \InvalidArgumentException('State belongs to a different enum.');
+        }
+    }
+
+    private static function triggerKey(string|UnitEnum $trigger): string
+    {
+        if ($trigger === '') {
+            throw new \InvalidArgumentException('Trigger must not be empty.');
+        }
+        return is_string($trigger) ? 's:' . $trigger : 'e:' . $trigger::class . ':' . $trigger->name;
+    }
+}

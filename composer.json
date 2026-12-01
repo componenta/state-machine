@@ -1,0 +1,19 @@
+{
+    "name": "componenta/state-machine",
+    "description": "Enum-based, stateless finite state machine with explicit guarded transitions",
+    "type": "library",
+    "license": "MIT",
+    "require": {"php": "^8.4"},
+    "require-dev": {
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^12.0"
+    },
+    "autoload": {"psr-4": {"Componenta\\StateMachine\\": "src/"}},
+    "autoload-dev": {"psr-4": {"Componenta\\StateMachine\\Tests\\": "tests/"}},
+    "scripts": {
+        "analyse": "phpstan analyse --no-progress",
+        "test": "phpunit",
+        "test:standalone": "@php tests/run.php"
+    },
+    "config": {"sort-packages": true}
+}

@@ -1,0 +1,147 @@
+# Componenta State Machine
+
+[![CI](https://github.com/componenta/state-machine/actions/workflows/ci.yml/badge.svg)](https://github.com/componenta/state-machine/actions/workflows/ci.yml)
+[![PHP 8.4+](https://img.shields.io/badge/PHP-8.4%2B-777bb4)](composer.json)
+[![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+[Русская документация](README.ru.md)
+
+A small, framework-independent finite-state machine for PHP. Define a graph once,
+then evaluate named transitions against an explicit current enum state and context.
+The machine returns a decision or next state; it never changes the domain entity.
+
+- Native pure and backed enum states; string or enum triggers.
+- Immutable graph with validated, indexed transitions.
+- Context-dependent guards, denial diagnostics and detection of ambiguous alternatives.
+- No reflection, persistence, framework, or runtime package dependencies.
+
+## Installation
+
+PHP 8.4+ within PHP 8.x. Until a stable release is published, install the development branch:
+
+```sh
+composer config repositories.componenta-state-machine vcs https://github.com/componenta/state-machine.git
+composer require componenta/state-machine:dev-main
+```
+
+Once a stable package is available: `composer require componenta/state-machine`.
+
+## Quick start
+
+```php
+use Componenta\StateMachine\{Definition, StateMachine, Transition};
+
+enum OrderStatus { case Pending; case Paid; case Cancelled; }
+
+$machine = new StateMachine(new Definition(OrderStatus::Pending, [
+    new Transition(OrderStatus::Pending, 'pay', OrderStatus::Paid),
+    new Transition(OrderStatus::Pending, 'cancel', OrderStatus::Cancelled),
+]));
+
+$current = OrderStatus::Pending;
+$next = $machine->next($current, 'pay'); // OrderStatus::Paid
+// $current is still OrderStatus::Pending.
+```
+
+Use the returned enum case to update the entity within the application's own
+transaction. `can()` is advisory; do not rely on an earlier check to authorize or
+commit a concurrent update.
+
+## Conditional transitions
+
+A guard implements `GuardInterface::evaluate(mixed $context): GuardDecision`.
+For a short predicate, use `CallbackGuard` with a callback returning a verdict:
+
+```php
+use Componenta\StateMachine\{CallbackGuard, GuardDecision};
+
+$guard = new CallbackGuard(static fn (mixed $context): GuardDecision =>
+    $context === true ? GuardDecision::allow() : GuardDecision::deny('payment-not-confirmed')
+);
+
+$edge = new Transition(OrderStatus::Pending, 'pay', OrderStatus::Paid, $guard);
+```
+
+A graph can contain alternatives for the same source and trigger if every edge
+has a guard and targets a different state. The resolver evaluates all relevant
+guards exactly once per evaluation. It selects a target only if exactly one
+candidate is enabled. No declaration-order priority or automatic fallback.
+
+See the [runnable conditional example](examples/basic.php).
+
+## Public API
+
+All types are in `Componenta\StateMachine`. PHPDoc generics retain the enum and
+trigger types in static analysis.
+
+| Method | Result / guarantee |
+| --- | --- |
+| `StateMachine::decide(state, trigger, context = null)` | `Decision` including every evaluated candidate |
+| `StateMachine::can(state, trigger, context = null)` | `true` only for a uniquely enabled transition |
+| `StateMachine::next(state, trigger, context = null)` | Destination enum case or `TransitionRejectedException` |
+| `StateMachine::decisionsFrom(state, context = null)` | Decisions for all configured triggers from that state, including denied/ambiguous ones |
+| `Definition::states()` | All cases of the state enum, in enum declaration order |
+| `Definition::transitions()` | All edges in declaration order |
+| `Definition::transitionsFrom(state)` | Structural outgoing edges, in declaration order |
+| `Definition::triggersFrom(state)` | Distinct structural triggers, in first declaration order |
+| `Definition::candidates(state, trigger)` | Structural edges matching the pair, without running guards |
+
+`Definition::$initial` is the explicit initial enum case, not an internally
+stored current state. `Transition` has readonly `from`, `trigger`, `to`, `guard`
+properties. The graph accepts an iterable of edges and consumes it once. States
+with no outgoing edges, empty graphs, cycles and explicit self-loops are valid.
+Duplicate edges and unconditional edges with alternatives are rejected.
+
+State enums must be from the same enum class. Trigger identity distinguishes
+strings by exact bytes and enum triggers by enum class and case. A string and
+an enum with the same backed value are different triggers. Empty strings and
+foreign state enums are invalid inputs; a valid unconfigured trigger is simply
+unavailable. The graph does not normalize strings.
+
+### Decisions and errors
+
+| `DecisionStatus` | Meaning |
+| --- | --- |
+| `Allowed` | Exactly one candidate is enabled |
+| `Unavailable` | No candidate is configured |
+| `Blocked` | Every candidate was denied |
+| `Ambiguous` | More than one candidate was enabled |
+
+A decision exposes readonly `from`, `trigger`, `status`, `transition` (non-null
+only when allowed) and `evaluations`. Each `TransitionEvaluation` contains its
+`transition` and `verdict`; a denied verdict contains its nonempty `reason`.
+`TransitionRejectedException::$decision` preserves this information. Invalid
+configuration/input raises `InvalidArgumentException`. Guard failures, including
+invalid return types, propagate instead of being interpreted as denials.
+
+The graph and decisions do not retain the current entity or context. Guard
+objects are shared collaborators; keep their predicates free of side effects.
+Guard results are not cached, so calling `can()` then `next()` evaluates twice.
+Use one `decide()` or `next()` when one evaluation is required. Native PHP
+serialization of graph/guard/decision objects is unsupported and rejected.
+
+## Scope and integration
+
+The library does not write state, enforce authorization, publish events, execute
+entry/exit actions or implement transactions, concurrency control, statecharts,
+parallel workflows or timers. An application must ensure that the state and
+context used to make the decision are still valid when it commits a change.
+Guard diagnostics are application data; do not expose confidential reasons to
+untrusted clients. See the [normative contract and research](docs/design.md).
+
+## Development
+
+```sh
+composer install
+composer test
+composer analyse
+php examples/basic.php
+# Dependency-free contract test runner:
+php tests/run.php
+```
+
+CI checks PHP 8.4 and 8.5, PHPStan and PHPUnit line coverage. The contract tests
+also exercise every combination of three guarded alternatives and overlapping
+Fiber calls. No stateful integration is included.
+
+[MIT license](LICENSE).

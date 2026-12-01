@@ -1,0 +1,21 @@
+<?php
+declare(strict_types=1);
+
+require __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/ContractSuite.php';
+
+use Componenta\StateMachine\Tests\ContractSuite;
+
+$passed = $failed = 0;
+foreach (ContractSuite::cases() as $name => $case) {
+    try {
+        $case();
+        ++$passed;
+        echo "PASS $name\n";
+    } catch (Throwable $e) {
+        ++$failed;
+        fwrite(STDERR, "FAIL $name: {$e->getMessage()}\n");
+    }
+}
+printf("%d passed, %d failed\n", $passed, $failed);
+exit($failed === 0 ? 0 : 1);

@@ -1,0 +1,6 @@
+parameters:
+    level: max
+    paths:
+        - src
+    # Public iterables are checked at runtime even when their PHPDoc is more specific.
+    treatPhpDocTypesAsCertain: false

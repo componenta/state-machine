@@ -1,0 +1,350 @@
+<?php
+declare(strict_types=1);
+
+namespace Componenta\StateMachine\Tests;
+
+use Componenta\StateMachine\{CallbackGuard, DecisionStatus, Definition, GuardDecision, StateMachine, Transition, TransitionRejectedException};
+use InvalidArgumentException;
+use PHPUnit\Framework\Assert;
+use RuntimeException;
+use Throwable;
+
+/** Test fixtures deliberately include colliding case names and backed values. */
+enum Status { case Pending; case Paid; case Cancelled; case Isolated; }
+enum OtherStatus { case Pending; case Paid; }
+enum Action: string { case Pay = 'pay'; case Cancel = 'cancel'; }
+enum OtherAction: string { case Pay = 'pay'; }
+enum IntState: int { case Start = 0; case Finish = 1; }
+enum IntAction: int { case Run = 0; }
+
+final class ContractSuite
+{
+    public static function same(mixed $expected, mixed $actual): void
+    {
+        if (class_exists(Assert::class)) {
+            Assert::assertSame($expected, $actual);
+        } elseif ($expected !== $actual) {
+            throw new RuntimeException('Unexpected result: ' . var_export($actual, true));
+        }
+    }
+
+    /** @param class-string<Throwable> $type */
+    public static function throws(string $type, callable $call): Throwable
+    {
+        try {
+            $call();
+        } catch (Throwable $e) {
+            if (class_exists(Assert::class)) {
+                Assert::assertInstanceOf($type, $e);
+            } elseif (!$e instanceof $type) {
+                throw $e;
+            }
+            return $e;
+        }
+        throw new RuntimeException('Expected ' . $type);
+    }
+
+    /** @return iterable<string, \Closure(): void> */
+    public static function cases(): iterable
+    {
+        yield 'named edge and isolated states are explicit and immutable' => static function (): void {
+            $edge = new Transition(Status::Pending, Action::Pay, Status::Paid);
+            $graph = new Definition(Status::Pending, [$edge]);
+            self::same(Status::Pending, $graph->initial);
+            self::same([Status::Pending, Status::Paid, Status::Cancelled, Status::Isolated], $graph->states());
+            self::same([$edge], $graph->transitions());
+            self::same([$edge], $graph->candidates(Status::Pending, Action::Pay));
+            self::same([], $graph->transitionsFrom(Status::Isolated));
+            self::same([], $graph->triggersFrom(Status::Paid));
+        };
+        yield 'named transition returns the next state without modifying a subject' => static function (): void {
+            $edge = new Transition(Status::Pending, Action::Pay, Status::Paid);
+            $machine = new StateMachine(new Definition(Status::Pending, [$edge]));
+            $state = Status::Pending;
+            $decision = $machine->decide($state, Action::Pay);
+            self::same(DecisionStatus::Allowed, $decision->status);
+            self::same($edge, $decision->transition);
+            self::same(Status::Paid, $machine->next($state, Action::Pay));
+            self::same(Status::Pending, $state);
+            self::same(true, $machine->can($state, Action::Pay));
+            self::same(DecisionStatus::Unavailable, $machine->decide(Status::Paid, Action::Pay)->status);
+            self::same(false, $machine->can(Status::Paid, Action::Pay));
+            $error = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Paid, Action::Pay));
+            self::same(DecisionStatus::Unavailable, $error->decision->status);
+            self::same(null, $error->decision->transition);
+        };
+        yield 'guarded alternatives resolve uniquely and report every candidate' => static function (): void {
+            $calls = [];
+            $pay = new Transition(Status::Pending, Action::Pay, Status::Paid, new CallbackGuard(
+                static function (mixed $context) use (&$calls): GuardDecision {
+                    $calls[] = 'pay';
+                    return $context === 'approved' ? GuardDecision::allow() : GuardDecision::deny('not-approved');
+                },
+            ));
+            $cancel = new Transition(Status::Pending, Action::Pay, Status::Cancelled, new CallbackGuard(
+                static function (mixed $context) use (&$calls): GuardDecision {
+                    $calls[] = 'cancel';
+                    return $context === 'declined' ? GuardDecision::allow() : GuardDecision::deny('not-declined');
+                },
+            ));
+            $graph = new Definition(Status::Pending, [$pay, $cancel]);
+            $machine = new StateMachine($graph);
+            self::same([$pay, $cancel], $graph->candidates(Status::Pending, Action::Pay));
+            self::same([], $calls);
+            $decision = $machine->decide(Status::Pending, Action::Pay, 'approved');
+            self::same(DecisionStatus::Allowed, $decision->status);
+            self::same($pay, $decision->transition);
+            self::same(['pay', 'cancel'], $calls);
+            self::same('not-declined', $decision->evaluations[1]->verdict->reason);
+            self::same(Status::Cancelled, $machine->next(Status::Pending, Action::Pay, 'declined'));
+            self::same(['pay', 'cancel', 'pay', 'cancel'], $calls);
+            $decision = $machine->decide(Status::Pending, Action::Pay);
+            self::same(DecisionStatus::Blocked, $decision->status);
+            self::same(null, $decision->transition);
+            self::same(['not-approved', 'not-declined'], array_map(static fn ($e) => $e->verdict->reason, $decision->evaluations));
+            self::same(false, $machine->can(Status::Pending, Action::Pay));
+            $e = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Pending, Action::Pay));
+            self::same(DecisionStatus::Blocked, $e->decision->status);
+        };
+        yield 'overlapping guards reject the trigger instead of choosing the first edge' => static function (): void {
+            $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::allow());
+            $a = new Transition(Status::Pending, 'resolve', Status::Paid, $guard);
+            $b = new Transition(Status::Pending, 'resolve', Status::Cancelled, $guard);
+            $machine = new StateMachine(new Definition(Status::Pending, [$a, $b]));
+            $decision = $machine->decide(Status::Pending, 'resolve');
+            self::same(DecisionStatus::Ambiguous, $decision->status);
+            self::same(null, $decision->transition);
+            self::same([$a, $b], array_map(static fn ($e) => $e->transition, $decision->evaluations));
+            self::same([true, true], array_map(static fn ($e) => $e->verdict->isAllowed(), $decision->evaluations));
+            self::same(false, $machine->can(Status::Pending, 'resolve'));
+            $error = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Pending, 'resolve'));
+            self::same(DecisionStatus::Ambiguous, $error->decision->status);
+            self::same('Multiple candidate transitions are enabled.', $error->getMessage());
+        };
+        yield 'edge and graph validation reject mixed state enum classes and malformed triggers' => static function (): void {
+            self::throws(InvalidArgumentException::class, fn () => new Transition(Status::Pending, 'pay', OtherStatus::Paid));
+            self::throws(InvalidArgumentException::class, fn () => new Transition(Status::Pending, '', Status::Paid));
+            $edge = new Transition(OtherStatus::Pending, 'pay', OtherStatus::Paid);
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$edge]));
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, ['bad']));
+            $graph = new Definition(Status::Pending, []);
+            self::throws(InvalidArgumentException::class, fn () => $graph->candidates(Status::Pending, ''));
+            self::throws(InvalidArgumentException::class, fn () => $graph->candidates(OtherStatus::Pending, 'pay'));
+            self::throws(InvalidArgumentException::class, fn () => $graph->transitionsFrom(OtherStatus::Pending));
+            self::throws(InvalidArgumentException::class, fn () => $graph->triggersFrom(OtherStatus::Pending));
+            $machine = new StateMachine($graph);
+            self::throws(InvalidArgumentException::class, fn () => $machine->can(OtherStatus::Pending, 'pay'));
+            self::same(DecisionStatus::Unavailable, $machine->decide(Status::Pending, 'pay')->status);
+            self::same([], $machine->decisionsFrom(Status::Isolated));
+        };
+        yield 'ambiguous unconditional definitions and duplicate edges fail at construction' => static function (): void {
+            $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::allow());
+            $a = new Transition(Status::Pending, 'go', Status::Paid);
+            $b = new Transition(Status::Pending, 'go', Status::Cancelled, $guard);
+            $c = new Transition(Status::Pending, 'go', Status::Paid, $guard);
+            $d = new Transition(Status::Pending, 'go', Status::Cancelled);
+            foreach ([[$a, $a], [$a, $b], [$b, $a], [$b, $d], [$a, $d], [$c, $c]] as $edges) {
+                self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, $edges));
+            }
+            $anotherGuard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::deny('denied'));
+            $duplicate = new Transition(Status::Pending, 'go', Status::Paid, $anotherGuard);
+            self::throws(InvalidArgumentException::class, fn () => new Definition(Status::Pending, [$c, $duplicate]));
+            self::same([$b, $c], (new Definition(Status::Pending, [$b, $c]))->transitions());
+        };
+        yield 'enum and string triggers have exact noncolliding identities' => static function (): void {
+            $triggers = [Action::Pay, OtherAction::Pay, 'pay', 'Pay', '0', '00', "\0", 'e:' . Action::class . ':Pay', IntAction::Run, 'Run'];
+            $edges = [];
+            foreach ($triggers as $i => $trigger) {
+                $edges[] = new Transition(Status::Pending, $trigger, $i % 2 === 0 ? Status::Paid : Status::Cancelled);
+            }
+            $graph = new Definition(Status::Pending, $edges);
+            $machine = new StateMachine($graph);
+            self::same($triggers, $graph->triggersFrom(Status::Pending));
+            foreach ($triggers as $i => $trigger) {
+                self::same([$edges[$i]], $graph->candidates(Status::Pending, $trigger));
+                self::same($i % 2 === 0 ? Status::Paid : Status::Cancelled, $machine->next(Status::Pending, $trigger));
+            }
+            self::same(false, $machine->can(Status::Pending, ' pay'));
+            self::same(false, $machine->can(Status::Pending, Action::Cancel));
+        };
+        yield 'integer backed states and explicit self loops remain native enum cases' => static function (): void {
+            $stay = new Transition(IntState::Start, IntAction::Run, IntState::Start);
+            $finish = new Transition(IntState::Start, 'finish', IntState::Finish);
+            $machine = new StateMachine(new Definition(IntState::Start, [$stay, $finish]));
+            self::same(IntState::Start, $machine->next(IntState::Start, IntAction::Run));
+            self::same(IntState::Finish, $machine->next(IntState::Start, 'finish'));
+            self::same(false, $machine->can(IntState::Finish, IntAction::Run));
+            self::same([IntState::Start, IntState::Finish], $machine->definition->states());
+        };
+        yield 'definition consumes a generator once, keeps order and ignores supplied keys' => static function (): void {
+            $a = new Transition(Status::Pending, 'a', Status::Paid);
+            $b = new Transition(Status::Paid, 'b', Status::Cancelled);
+            $c = new Transition(Status::Pending, 'c', Status::Cancelled);
+            $reads = 0;
+            $source = (static function () use ($a, $b, $c, &$reads): iterable {
+                ++$reads; yield 'duplicate' => $a;
+                ++$reads; yield 'duplicate' => $b;
+                ++$reads; yield 0 => $c;
+            })();
+            $graph = new Definition(Status::Pending, $source);
+            self::same(3, $reads);
+            self::same([$a, $b, $c], $graph->transitions());
+            self::same([$a, $c], $graph->transitionsFrom(Status::Pending));
+            self::same(['a', 'c'], $graph->triggersFrom(Status::Pending));
+            $snapshot = $graph->transitions();
+            array_pop($snapshot);
+            self::same([$a, $b, $c], $graph->transitions());
+            self::same(3, $reads);
+        };
+        yield 'decisionsFrom groups by trigger in first declaration order and does not evaluate unrelated guards' => static function (): void {
+            $calls = [];
+            $guard = static function (string $name, bool $allowed) use (&$calls): CallbackGuard {
+                return new CallbackGuard(static function () use (&$calls, $name, $allowed): GuardDecision {
+                    $calls[] = $name;
+                    return $allowed ? GuardDecision::allow() : GuardDecision::deny($name);
+                });
+            };
+            $a = new Transition(Status::Pending, 'choose', Status::Paid, $guard('a', true));
+            $b = new Transition(Status::Pending, 'cancel', Status::Cancelled, $guard('b', false));
+            $c = new Transition(Status::Pending, 'choose', Status::Cancelled, $guard('c', false));
+            $d = new Transition(Status::Paid, 'finish', Status::Cancelled, $guard('d', true));
+            $graph = new Definition(Status::Pending, [$a, $b, $c, $d]);
+            $machine = new StateMachine($graph);
+            self::same([$a, $b, $c], $graph->transitionsFrom(Status::Pending));
+            self::same(['choose', 'cancel'], $graph->triggersFrom(Status::Pending));
+            self::same([], $calls);
+            $decisions = $machine->decisionsFrom(Status::Pending);
+            self::same(['choose', 'cancel'], array_map(static fn ($d) => $d->trigger, $decisions));
+            self::same([DecisionStatus::Allowed, DecisionStatus::Blocked], array_map(static fn ($d) => $d->status, $decisions));
+            self::same(['a', 'c', 'b'], $calls);
+            self::same($a, $decisions[0]->transition);
+            self::same('b', $decisions[1]->evaluations[0]->verdict->reason);
+        };
+        yield 'all guards are evaluated once, and failures are not swallowed after a successful guard' => static function (): void {
+            $calls = [];
+            $failure = new RuntimeException('provider unavailable');
+            $a = new Transition(Status::Pending, 'go', Status::Paid, new CallbackGuard(static function () use (&$calls): GuardDecision {
+                $calls[] = 'first'; return GuardDecision::allow();
+            }));
+            $b = new Transition(Status::Pending, 'go', Status::Cancelled, new CallbackGuard(static function () use (&$calls, $failure): never {
+                $calls[] = 'second'; throw $failure;
+            }));
+            $machine = new StateMachine(new Definition(Status::Pending, [$a, $b]));
+            self::same($failure, self::throws(RuntimeException::class, fn () => $machine->next(Status::Pending, 'go')));
+            self::same(['first', 'second'], $calls);
+            self::same(DecisionStatus::Unavailable, $machine->decide(Status::Paid, 'go')->status);
+            self::same(['first', 'second'], $calls);
+            $bad = new Transition(Status::Pending, 'bad', Status::Paid, new CallbackGuard(static fn () => true));
+            $machine = new StateMachine(new Definition(Status::Pending, [$bad]));
+            self::throws(\TypeError::class, fn () => $machine->can(Status::Pending, 'bad'));
+        };
+        yield 'guard verdicts are not cached and earlier decisions are stable snapshots' => static function (): void {
+            $context = (object) ['approved' => false];
+            $guard = new CallbackGuard(static fn ($ctx): GuardDecision => $ctx->approved ? GuardDecision::allow() : GuardDecision::deny('not-approved'));
+            $edge = new Transition(Status::Pending, 'pay', Status::Paid, $guard);
+            $machine = new StateMachine(new Definition(Status::Pending, [$edge]));
+            $old = $machine->decide(Status::Pending, 'pay', $context);
+            self::same(DecisionStatus::Blocked, $old->status);
+            $context->approved = true;
+            self::same(Status::Paid, $machine->next(Status::Pending, 'pay', $context));
+            self::same(DecisionStatus::Blocked, $old->status);
+            self::same('not-approved', $old->evaluations[0]->verdict->reason);
+        };
+        yield 'nested and overlapping calls do not retain a current state or context' => static function (): void {
+            $machine = null;
+            $a = new Transition(Status::Pending, 'go', Status::Paid, new CallbackGuard(static function ($ctx) use (&$machine): GuardDecision {
+                if ($ctx === 'suspend') {
+                    \Fiber::suspend();
+                }
+                return $machine->next(Status::Paid, 'cancel') === Status::Cancelled ? GuardDecision::allow() : GuardDecision::deny('nested');
+            }));
+            $b = new Transition(Status::Paid, 'cancel', Status::Cancelled);
+            $machine = new StateMachine(new Definition(Status::Pending, [$a, $b]));
+            $fiber = new \Fiber(static fn () => $machine->next(Status::Pending, 'go', 'suspend'));
+            $fiber->start();
+            self::same(Status::Cancelled, $machine->next(Status::Paid, 'cancel'));
+            $fiber->resume();
+            self::same(Status::Paid, $fiber->getReturn());
+            self::same(Status::Pending, $machine->definition->initial);
+        };
+        yield 'denial reasons preserve bytes and empty reasons are invalid' => static function (): void {
+            self::same(true, GuardDecision::allow()->isAllowed());
+            self::same(null, GuardDecision::allow()->reason);
+            self::throws(InvalidArgumentException::class, fn () => GuardDecision::deny(''));
+            $verdict = GuardDecision::deny("0\0");
+            self::same(false, $verdict->isAllowed());
+            self::same("0\0", $verdict->reason);
+        };
+        yield 'configuration and decisions cannot bypass invariants via native serialization' => static function (): void {
+            $guard = new CallbackGuard(static fn (): GuardDecision => GuardDecision::allow());
+            $transition = new Transition(Status::Pending, 'pay', Status::Paid, $guard);
+            $graph = new Definition(Status::Pending, [$transition]);
+            $machine = new StateMachine($graph);
+            $decision = $machine->decide(Status::Pending, 'pay');
+            foreach ([$guard, $transition, $graph, $machine, $decision, $decision->evaluations[0], GuardDecision::allow()] as $object) {
+                self::throws(\LogicException::class, fn () => serialize($object));
+                $class = $object::class;
+                self::throws(\LogicException::class, fn () => unserialize(sprintf('O:%d:"%s":0:{}', strlen($class), $class)));
+            }
+        };
+        // A separate truth table, not a reconstruction of resolver internals.
+        $expected = [
+            0 => [DecisionStatus::Blocked, null],
+            1 => [DecisionStatus::Allowed, Status::Paid],
+            2 => [DecisionStatus::Allowed, Status::Cancelled],
+            3 => [DecisionStatus::Ambiguous, null],
+            4 => [DecisionStatus::Allowed, Status::Isolated],
+            5 => [DecisionStatus::Ambiguous, null],
+            6 => [DecisionStatus::Ambiguous, null],
+            7 => [DecisionStatus::Ambiguous, null],
+        ];
+        foreach ($expected as $mask => [$status, $next]) {
+            yield "three-way conditional truth table / mask $mask" => static function () use ($mask, $status, $next): void {
+                $calls = 0;
+                $edges = [];
+                foreach ([1 => Status::Paid, 2 => Status::Cancelled, 4 => Status::Isolated] as $bit => $target) {
+                    $edges[] = new Transition(Status::Pending, 'resolve', $target, new CallbackGuard(
+                        static function (mixed $context) use ($bit, &$calls): GuardDecision {
+                            ++$calls;
+                            return ($context & $bit) !== 0 ? GuardDecision::allow() : GuardDecision::deny('blocked-' . $bit);
+                        },
+                    ));
+                }
+                $machine = new StateMachine(new Definition(Status::Pending, $edges));
+                $decision = $machine->decide(Status::Pending, 'resolve', $mask);
+                self::same($status, $decision->status);
+                self::same($next, $decision->transition?->to);
+                self::same($edges, array_map(static fn ($e) => $e->transition, $decision->evaluations));
+                self::same(3, $calls);
+                self::same($status === DecisionStatus::Allowed, $machine->can(Status::Pending, 'resolve', $mask));
+                self::same(6, $calls);
+                if ($next !== null) {
+                    self::same($next, $machine->next(Status::Pending, 'resolve', $mask));
+                } else {
+                    $failure = self::throws(TransitionRejectedException::class, fn () => $machine->next(Status::Pending, 'resolve', $mask));
+                    self::same($status, $failure->decision->status);
+                    self::same(null, $failure->decision->transition);
+                }
+                self::same(9, $calls);
+                self::same($status, $machine->decisionsFrom(Status::Pending, $mask)[0]->status);
+                self::same(12, $calls);
+                foreach ([Status::Paid, Status::Cancelled, Status::Isolated] as $unrelated) {
+                    self::same(DecisionStatus::Unavailable, $machine->decide($unrelated, 'resolve', $mask)->status);
+                }
+                self::same(12, $calls);
+            };
+        }
+        yield 'user guard implementations need no dependency on the machine or graph' => static function (): void {
+            $guard = new class implements \Componenta\StateMachine\GuardInterface {
+                #[\Override]
+                public function evaluate(mixed $context): GuardDecision
+                {
+                    return $context === 42 ? GuardDecision::allow() : GuardDecision::deny('wrong-context');
+                }
+            };
+            $machine = new StateMachine(new Definition(Status::Pending, [new Transition(Status::Pending, 'pay', Status::Paid, $guard)]));
+            self::same(Status::Paid, $machine->next(Status::Pending, 'pay', 42));
+            self::same('wrong-context', $machine->decide(Status::Pending, 'pay', '42')->evaluations[0]->verdict->reason);
+        };
+    }
+}
