@@ -4,5 +4,6 @@ parameters:
         - src
         - tests/static/valid.php
         - tests/OracleSuite.php
+        - tests/ResolutionMatrix.php
     # Public iterables are checked at runtime even when their PHPDoc is more specific.
     treatPhpDocTypesAsCertain: false

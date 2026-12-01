@@ -704,6 +704,18 @@ final class ContractSuite
                 self::same([0, 1, 2], $calls);
             }
         };
+        yield 'eight alternatives exhaust every verdict mask and preserve exact guard ordering' => static function (): void {
+            require_once __DIR__ . '/ResolutionMatrix.php';
+            ResolutionMatrix::truthTable();
+        };
+        yield 'every guard failure position stops all resolution methods at the original exception' => static function (): void {
+            require_once __DIR__ . '/ResolutionMatrix.php';
+            ResolutionMatrix::failurePositions();
+        };
+        yield 'callback guard accepts supported callable forms without coercing context' => static function (): void {
+            require_once __DIR__ . '/ResolutionMatrix.php';
+            ResolutionMatrix::callableForms();
+        };
         yield 'user guard implementations need no dependency on the machine or graph' => static function (): void {
             $guard = new class implements \Componenta\StateMachine\GuardInterface {
                 #[\Override]
