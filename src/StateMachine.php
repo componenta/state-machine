@@ -52,7 +52,10 @@ final readonly class StateMachine
     public function next(UnitEnum $state, string|UnitEnum $trigger, #[\SensitiveParameter] mixed $context = null): UnitEnum
     {
         $decision = $this->decide($state, $trigger, $context);
-        return $decision->transition?->to ?? throw new TransitionRejectedException($decision);
+        if ($decision->transition === null) {
+            throw new TransitionRejectedException($decision);
+        }
+        return $decision->transition->to;
     }
 
     /**
