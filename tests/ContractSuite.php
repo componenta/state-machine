@@ -510,61 +510,8 @@ final class ContractSuite
             self::throws(\LogicException::class, fn () => unserialize(sprintf('O:%d:"%s":0:{}', strlen($class), $class)));
         };
         yield 'generated graphs agree with a linear oracle for identity, ordering and evaluation' => static function (): void {
-            $random = new \Random\Randomizer(new \Random\Engine\Mt19937(2026));
-            $states = Status::cases();
-            $triggers = ['0', '00', "\0", 'pay', Action::Pay, OtherAction::Pay];
-            for ($round = 0; $round < 8; ++$round) {
-                $edges = [];
-                $allowedMasks = [];
-                foreach ($states as $source) {
-                    foreach ($triggers as $trigger) {
-                        foreach ($states as $target) {
-                            if ($random->getInt(0, 2) === 0) {
-                                continue;
-                            }
-                            $mask = $random->getInt(0, 7);
-                            $edge = new Transition($source, $trigger, $target, new CallbackGuard(
-                                static fn (mixed $context): GuardDecision => (($mask >> $context) & 1) === 1
-                                    ? GuardDecision::allow() : GuardDecision::deny('denied'),
-                            ));
-                            $edges[] = $edge;
-                            $allowedMasks[spl_object_id($edge)] = $mask;
-                        }
-                    }
-                }
-                $edges = $random->shuffleArray($edges);
-                $graph = new Definition(Status::class, Status::Pending, $edges);
-                $machine = new StateMachine($graph);
-                self::same($edges, $graph->transitions());
-                foreach ($states as $source) {
-                    $outgoing = array_values(array_filter($edges, static fn (Transition $edge): bool => $edge->from === $source));
-                    self::same($outgoing, $graph->transitionsFrom($source));
-                    $ordered = [];
-                    foreach ($outgoing as $edge) {
-                        if (!in_array($edge->trigger, $ordered, true)) {
-                            $ordered[] = $edge->trigger;
-                        }
-                    }
-                    self::same($ordered, $graph->triggersFrom($source));
-                    foreach ($triggers as $trigger) {
-                        $candidates = array_values(array_filter($outgoing, static fn (Transition $edge): bool => $edge->trigger === $trigger));
-                        self::same($candidates, $graph->candidates($source, $trigger));
-                        for ($context = 0; $context < 3; ++$context) {
-                            $enabled = array_values(array_filter($candidates, static fn (Transition $edge): bool => (bool) ($allowedMasks[spl_object_id($edge)] & (1 << $context))));
-                            $expected = $candidates === [] ? DecisionStatus::Unavailable : match (count($enabled)) {
-                                0 => DecisionStatus::Blocked,
-                                1 => DecisionStatus::Allowed,
-                                default => DecisionStatus::Ambiguous,
-                            };
-                            $decision = $machine->decide($source, $trigger, $context);
-                            self::same($expected, $decision->status);
-                            self::same(count($enabled) === 1 ? $enabled[0] : null, $decision->transition);
-                            self::same($candidates, array_map(static fn ($evaluation) => $evaluation->transition, $decision->evaluations));
-                            self::same($enabled, array_values(array_map(static fn ($evaluation) => $evaluation->transition, array_filter($decision->evaluations, static fn ($evaluation) => $evaluation->verdict->isAllowed()))));
-                        }
-                    }
-                }
-            }
+            require_once __DIR__ . '/OracleSuite.php';
+            OracleSuite::check();
         };
         yield 'invalid state enum names do not invoke application autoloaders' => static function (): void {
             $unknown = __NAMESPACE__ . '\\UnloadedStateEnum';
