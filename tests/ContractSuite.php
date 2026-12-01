@@ -720,6 +720,14 @@ final class ContractSuite
             require_once __DIR__ . '/NativeArgumentsSuite.php';
             NativeArgumentsSuite::check();
         };
+        yield 'guard errors propagate on all resolution paths and sensitive trace arguments remain redacted' => static function (): void {
+            require_once __DIR__ . '/FailurePathSuite.php';
+            FailurePathSuite::guardErrorsAndTraces();
+        };
+        yield 'cancelled fibers release evaluation contexts and leave all resolution methods reusable' => static function (): void {
+            require_once __DIR__ . '/FailurePathSuite.php';
+            FailurePathSuite::cancelledFibers();
+        };
         yield 'user guard implementations need no dependency on the machine or graph' => static function (): void {
             $guard = new class implements \Componenta\StateMachine\GuardInterface {
                 #[\Override]
