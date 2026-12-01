@@ -10,7 +10,7 @@ use UnitEnum;
  * A compiled graph, independent of subject and context.
  *
  * @template TState of UnitEnum
- * @template TTrigger of string|UnitEnum
+ * @template-covariant TTrigger of string|UnitEnum
  */
 final readonly class Definition
 {
