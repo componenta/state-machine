@@ -96,7 +96,10 @@ autoloader. Unconfigured triggers of any supported type remain valid
 queries; the generic trigger type describes the configured graph. This type is
 covariant: a graph or resolver configured for a subset of triggers can be
 passed to a consumer of a wider trigger type. The state type stays invariant
-because the graph and resolver accept states as input.
+because the graph and resolver accept states as input. Each individual
+`decide()` result carries the type of the requested trigger, not a union of all
+configured triggers; all its evaluated transitions have that same identity.
+PHPStan may generalize string literals to `string` during inference.
 
 `Definition::$initial` is the explicit initial enum case, not an internally
 stored current state. `Transition` has readonly `from`, `trigger`, `to`, `guard`
