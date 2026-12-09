@@ -17,14 +17,11 @@ The machine returns a decision or next state; it never changes the domain entity
 
 ## Installation
 
-PHP 8.4+ within PHP 8.x. Until a stable release is published, install the development branch:
+PHP 8.4+ within PHP 8.x.
 
 ```sh
-composer config repositories.componenta-state-machine vcs https://github.com/componenta/state-machine.git
-composer require componenta/state-machine:dev-main
+composer require componenta/state-machine
 ```
-
-Once a stable package is available: `composer require componenta/state-machine`.
 
 ## Quick start
 

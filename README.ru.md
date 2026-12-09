@@ -12,14 +12,11 @@
 
 ## Установка
 
-PHP 8.4 или новее в пределах PHP 8.x. До публикации стабильного релиза:
+PHP 8.4 или новее в пределах PHP 8.x.
 
 ```sh
-composer config repositories.componenta-state-machine vcs https://github.com/componenta/state-machine.git
-composer require componenta/state-machine:dev-main
+composer require componenta/state-machine
 ```
-
-После публикации стабильной версии: `composer require componenta/state-machine`.
 
 ## Быстрый старт
 
