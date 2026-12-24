@@ -20,9 +20,14 @@ foreach ($minimum as $metric => $threshold) {
     if (preg_match_all($pattern, $report, $matches, PREG_SET_ORDER) !== 1) {
         throw new RuntimeException('Expected exactly one overall ' . $metric . ' coverage summary.');
     }
-    $covered = (int) $matches[0][1];
-    $total = (int) $matches[0][2];
-    if ($total === 0 || $covered > $total || $covered * 100 < $threshold * $total) {
+    $covered = filter_var(ltrim($matches[0][1], '0') ?: '0', FILTER_VALIDATE_INT);
+    $total = filter_var(ltrim($matches[0][2], '0') ?: '0', FILTER_VALIDATE_INT);
+    if ($covered === false || $total === false) {
+        throw new RuntimeException($metric . ' coverage count out of range.');
+    }
+    // Compute ceil(total * threshold / 100) without overflowing into floats.
+    $required = intdiv($total, 100) * $threshold + intdiv(($total % 100) * $threshold + 99, 100);
+    if ($total === 0 || $covered > $total || $covered < $required) {
         throw new RuntimeException(sprintf('%s coverage %d/%d does not meet the %d%% threshold.', $metric, $covered, $total, $threshold));
     }
     printf("%s coverage: %d/%d (minimum %d%%)\n", $metric, $covered, $total, $threshold);

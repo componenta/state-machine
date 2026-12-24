@@ -6,7 +6,7 @@
     "require": {"php": "^8.4"},
     "require-dev": {
         "phpstan/phpstan": "^2.1",
-        "phpunit/phpunit": "^12.0"
+        "phpunit/phpunit": "^12.0 || ^13.4.7"
     },
     "autoload": {"psr-4": {"Componenta\\StateMachine\\": "src/"}},
     "autoload-dev": {"psr-4": {"Componenta\\StateMachine\\Tests\\": "tests/"}},
@@ -15,5 +15,11 @@
         "test": "phpunit",
         "test:standalone": "@php tests/run.php"
     },
-    "config": {"sort-packages": true}
+    "config": {"sort-packages": true},
+    "extra": {
+        "branch-alias": {
+            "dev-main": "1.0.x-dev",
+            "dev-dev": "1.0.x-dev"
+        }
+    }
 }
